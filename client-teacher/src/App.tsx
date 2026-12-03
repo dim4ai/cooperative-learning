@@ -810,7 +810,12 @@ export default function App() {
   }, [lessonCode]);
 
   if (!lessonCode && demoEnd) {
-    return <DemoFinished end={demoEnd} onAgain={() => { setDemoEnd(null); setDemoScreen('choice'); }} />;
+    return <DemoFinished end={demoEnd} onAgain={() => {
+      // testing (?fast=…): the main page is the main page — a reload of it stays there
+      const u = new URL(location.href);
+      if (u.searchParams.has('fast')) { u.searchParams.delete('fast'); u.searchParams.delete('teacher'); history.replaceState(null, '', u); }
+      setDemoEnd(null); setDemoScreen('choice');
+    }} />;
   }
 
   if (!lessonCode && demoScreen === 'choice') {
