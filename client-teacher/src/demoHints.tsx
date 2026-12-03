@@ -251,7 +251,8 @@ function pickHint(x: HintsInput, done: ReadonlySet<string>): Hint | Hint[] | nul
     calledRooms.set(key, called);
     Object.keys(x.calls).forEach(r => called.add(r));
     // at a student's board
-    if (x.room && x.quiet) return null; // incognito: they know what it means (said 27.11)
+    if (x.room && x.quiet) return { id: 'spy-in', anchor: '[data-testid="quiet-reveal"]', text:
+      'Вы здесь инкогнито: ученики вас не видят и не слышат. Заговорить с ними — «Войти открыто».' };
     if (x.room) {
       const call = x.calls[x.room];
       if (x.legs) return [
