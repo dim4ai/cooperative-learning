@@ -4,7 +4,7 @@ import { isTrackReference, LiveKitRoom, RoomAudioRenderer, useConnectionState, u
 import { NameCard, NAME_CARD_BG, SpeakingRing } from './speaking';
 import { NewPollDialog, PollResults } from './Poll';
 import { pollMarks, usePoll, type TeacherPollView } from './pollState';
-import { AvatarProvider, useTeacherTitle } from './avatars';
+import { AvatarProvider, TEACHER_IDENTITY, useAvatarUrl, useTeacherTitle } from './avatars';
 import { ConnectionState, Track } from 'livekit-client';
 import { socket, setLessonCode, setAuthToken } from './socket';
 import { HighFive } from './HighFive';
@@ -84,9 +84,15 @@ function PairCamOrName({ identity, name: shown, self }: { identity: string; name
   const student = useStudentName(shown);
   const title = useTeacherTitle();
   const name = self ? title : student;
-  return cam
-    ? <><ClassCamVideo track={cam} style={{ width: '100%', height: '100%', objectFit: 'cover' }} /><PairTileName identity={identity} name={name} /></>
-    : <NameCard name={name} identity={identity} />;
+  const selfAvatar = useAvatarUrl(TEACHER_IDENTITY);
+  if (cam) return <><ClassCamVideo track={cam} style={{ width: '100%', height: '100%', objectFit: 'cover' }} /><PairTileName identity={identity} name={name} /></>;
+  // the teacher without video: their picture fills the tile, as on the class map
+  if (self && selfAvatar) return (
+    <div style={{ width: '100%', height: '100%', background: NAME_CARD_BG }}>
+      <img src={selfAvatar} alt={name} title={name} data-testid="self-avatar" style={{ width: '100%', height: '100%', objectFit: 'contain', display: 'block' }} />
+    </div>
+  );
+  return <NameCard name={name} identity={identity} />;
 }
 
 /** The teacher in a group's room quietly: a detective in place of their own picture, until «Войти открыто» */
@@ -181,6 +187,9 @@ function SpeechBubble({ text, small = false }: { text: string; small?: boolean }
 
 /** task: the block's task, shown above the sheet as the students see it;
  *  ask: what a student called about (the solo demo), in a speech bubble by their tile */
+/** A tile in the room's column: 4:3 at most, all of them lower alike when the column is short */
+const TILE: CSSProperties = { flex: '1 1 0', minHeight: 0, maxHeight: 123 };
+
 function TeacherPairContent({ onLeave, others, sheet, task, ask, quiet, onReveal, reply, elsewhere, onGo, roomKey, legs }: {
   onLeave: () => void; others: string[]; sheet: ReactNode; task?: string; ask?: Say[] | null;
   quiet?: boolean; onReveal?: () => void;
@@ -251,7 +260,7 @@ function TeacherPairContent({ onLeave, others, sheet, task, ask, quiet, onReveal
       {/* Right column: cameras + back button */}
       <div style={{ width: 180, display: 'flex', flexDirection: 'column', gap: 8, padding: 8, background: '#1a1a1a', justifyContent: 'center' }}>
         {cameraTracks.map(t => (
-          <div key={t.participant.identity} style={{ position: 'relative', borderRadius: 6, overflow: 'hidden', background: '#222', aspectRatio: '4/3', ...lit(t.participant.isLocal && speaker === 'Teacher') }}>
+          <div key={t.participant.identity} style={{ position: 'relative', ...TILE, borderRadius: 6, overflow: 'hidden', background: '#222', ...lit(t.participant.isLocal && speaker === 'Teacher') }}>
             {quiet && t.participant.isLocal
               ? <DetectiveCard />
               : isTrackReference(t) && !t.publication.isMuted
@@ -262,8 +271,8 @@ function TeacherPairContent({ onLeave, others, sheet, task, ask, quiet, onReveal
           </div>
         ))}
         {others.map(name => (
-          <div key={name} style={{ position: 'relative', flexShrink: 0 }}>
-            <div style={{ position: 'relative', borderRadius: 6, overflow: 'hidden', background: '#222', aspectRatio: '4/3', transition: 'box-shadow 0.2s', ...lit(speaker === name) }}>
+          <div key={name} style={{ position: 'relative', ...TILE }}>
+            <div style={{ position: 'relative', borderRadius: 6, overflow: 'hidden', background: '#222', height: '100%', transition: 'box-shadow 0.2s', ...lit(speaker === name) }}>
               <NameCard name={name} identity={name} />
             </div>
             {ask?.filter(a => a.who === name).map(a => {
