@@ -199,7 +199,7 @@ function pickHint(x: HintsInput, done: ReadonlySet<string>): Hint | Hint[] | nul
       'Ученики путают свойство и признак: один считает, что это одно и то же, другая — что разное. '
       + 'Узнайте прямо сейчас, что думает весь класс: «Новое задание» → «Голосование».' };
     // the summing up: the slide, and the end
-    if (block === 'b12') return { id: 'end', anchor: '[data-hint="end-lesson"]', text: 'Завершите урок и расскажите, что думаете' };
+    if (block === 'b12') return { id: 'end', anchor: '[data-hint="end-lesson"]', text: 'Урок закончен, завершите его.' };
     const material = slides.local ?? slides.material;
     const st = slides.state;
     const scenes = (st.active && material?.blocks.find(b => b.id === st.blockId)?.slides) || [];
