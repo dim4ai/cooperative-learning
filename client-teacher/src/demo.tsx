@@ -182,16 +182,16 @@ const TEACHERS: { sex: TeacherSex; name: string }[] = [
 /** The teacher's picture in the solo demo (avatars/teacherwoman.svg, teacherman.svg) */
 const teacherAvatar = (sex: TeacherSex) => sex === 'm' ? 'teacherman' : 'teacherwoman';
 
+let fastSkipped = false;
 export function DemoChoice({ onSolo, onBook, onBack }: { onSolo: (teacher: TeacherSex) => Promise<string | null>; onBook: () => void; onBack: () => void }) {
   const [intro, setIntro] = useState(false);
   // testing (?fast=…): straight into the lesson, no pages before it
-  const [skipped, setSkipped] = useState(false);
   useEffect(() => {
-    if (!FAST_BLOCK || skipped) return;
-    setSkipped(true);
+    if (!FAST_BLOCK || fastSkipped) return;
+    fastSkipped = true; // once per page: «На главную страницу» after it stays there
     const t = new URLSearchParams(location.search).get('teacher');
     void onSolo(t === 'm' ? 'm' : 'f');
-  }, [skipped, onSolo]);
+  }, [onSolo]);
   if (intro) return <SoloIntro onSolo={onSolo} onBack={() => setIntro(false)} />;
   return (
     <div style={screen}>
