@@ -411,7 +411,7 @@ function LoginForm({ onLogin, onDemo }: { onLogin: (teacher: Teacher, token: str
         border: 'none', background: 'transparent', color: '#4a90e2', cursor: 'pointer', fontSize: 14, padding: 0,
       }}>Забыли пароль?</button>
       <button data-testid="demo-open" onClick={onDemo} style={{ ...formButtonStyle, background: 'transparent', color: '#4a90e2', border: '1px solid #4a90e2' }}>
-        Попробовать без регистрации
+        Забронировать урок без регистрации
       </button>
     </div>
   );
