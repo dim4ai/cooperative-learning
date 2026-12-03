@@ -286,7 +286,7 @@ function pickHint(x: HintsInput, done: ReadonlySet<string>): Hint | Hint[] | nul
     }
     // pairs: before they set to work, the task is told to all the pairs at once
     if (stage === 'pairs' && !done.has('voice:done')) return x.voiceAll
-      ? { id: 'voice-off', anchor: '[data-testid="voice-all"]', text: 'Вас слышат все пары. Объясните задание: что обсуждают и сколько у них времени. Потом нажмите кнопку ещё раз, чтобы выключить.' }
+      ? { id: 'voice-off', anchor: '[data-testid="voice-all"]', text: 'Вас слышат все пары. Объясните задание. Потом нажмите кнопку ещё раз, чтобы выключить.' }
       : { id: 'voice-on', anchor: '[data-testid="voice-all"]', text: 'Сначала объясните задание сразу всем парам: нажмите «Говорить всем» — вас услышат за каждой партой.' };
     // in the classroom: a bell first
     const ringing = Object.keys(x.calls).find(r => x.calling.has(r)) ?? [...x.calling][0];
