@@ -105,7 +105,7 @@ function pickHint(x: HintsInput, done: ReadonlySet<string>): Hint | Hint[] | nul
   const { stage, seats, students, waiting, slides } = x;
 
   // the end: the class can be let go at once, or after a few minutes' talk in their fours
-  if (x.endOpen) return { id: 'end-chat', anchor: '[data-testid="end-chat"]', text:
+  if (x.endOpen) return { id: 'end-chat', anchor: '[data-testid="end-chat"]', prefer: { side: 'left', align: 'start' }, text:
     'После урока можно дать ребятам несколько минут поболтать в своих четвёрках: вы выйдете и их не услышите. '
     + 'В демо они болтать не станут — урок просто закончится. Выберите любой вариант.' };
 
