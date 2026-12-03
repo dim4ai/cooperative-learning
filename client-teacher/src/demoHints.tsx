@@ -295,13 +295,15 @@ function pickHint(x: HintsInput, done: ReadonlySet<string>): Hint | Hint[] | nul
       return { id: `bell:${ringing}`, anchor: `[data-calling-room="${CSS.escape(ringing)}"]`, text: 'Вас зовут. Нажмите на колокольчик, чтобы подойти' };
     }
     const answered = [...called].filter(r => done.has(`visit:${r}`)).length;
-    // pairs, some seconds in: they can be listened to. By the top row's last desk, at its middle
-    if (stage === 'pairs' && !done.has('pair-listen') && answered === 0 && Date.now() - stageSince.at >= LISTEN_AFTER_MS) {
-      const pairs = [...document.querySelectorAll<HTMLElement>('[data-pair-room]')].map(e => ({ room: e.dataset.pairRoom!, r: e.getBoundingClientRect() }));
-      const top = Math.min(...pairs.map(d => d.r.top));
-      const last = pairs.filter(d => d.r.top - top < 20).sort((a, b) => b.r.right - a.r.right)[0];
-      if (last) return { id: 'pair-listen', anchor: `[data-pair-room="${CSS.escape(last.room)}"]`, prefer: { side: 'above', align: 'end' }, text:
-        'Можете нажать на любую доску и послушать обсуждение учеников за этой доской.' };
+    // pairs and fours, some seconds in: they can be listened to. By the top row's last board, at its middle
+    const listen = stage === 'pairs' ? 'pair' : stage === 'fours' ? 'four' : null;
+    if (listen && !done.has(`${listen}-listen`) && answered === 0 && Date.now() - stageSince.at >= LISTEN_AFTER_MS) {
+      const rooms = [...document.querySelectorAll<HTMLElement>(`[data-${listen}-room]`)].map(e => ({ room: e.getAttribute(`data-${listen}-room`)!, r: e.getBoundingClientRect() }));
+      const top = Math.min(...rooms.map(d => d.r.top));
+      const last = rooms.filter(d => d.r.top - top < 20).sort((a, b) => b.r.right - a.r.right)[0];
+      if (last) return { id: `${listen}-listen`, anchor: `[data-${listen}-room="${CSS.escape(last.room)}"]`, prefer: { side: 'above', align: 'end' }, text: listen === 'pair'
+        ? 'Можете нажать на любую доску и послушать обсуждение учеников за этой доской.'
+        : 'Можете нажать на доску любой четвёрки и присоединиться к её обсуждению.' };
     }
     if (answered < callsOn(x)) {
       // the class works; someone will call. Meanwhile, on the first work stage only: the countdown, if not started yet
@@ -392,6 +394,7 @@ export function DemoHints(props: HintsInput) {
   if (props.room && props.quiet) { if (props.stage === 'pairs') now.add('spy'); } // the detective's scene is the pairs'
   else if (props.room) { now.add(`visit:${props.room}`); now.add('in-room'); } else if (done.has('in-room')) now.add('room-back');
   if (props.room && props.stage === 'pairs') now.add('pair-listen');
+  if (props.room && props.stage === 'fours') now.add('four-listen');
   if (props.voiceAll) now.add('voice:on'); else if (done.has('voice:on')) now.add('voice:done'); // told the pairs, and off
   if ([...now].some(id => !done.has(id))) setDone(new Set([...done, ...now]));
   if (slideAt && !firstSlide) setFirstSlide(slideAt);
@@ -449,7 +452,7 @@ export function DemoHints(props: HintsInput) {
   const sincePlan = Date.now() - (mem.planAt ?? 0);
   if (picked && !Array.isArray(picked) && picked.id === 'plan-back' && sincePlan < PLAN_PAUSE_MS) picked = null;
   const waitFor = sinceBack < BACK_PAUSE_MS ? BACK_PAUSE_MS - sinceBack : sincePlan < PLAN_PAUSE_MS ? PLAN_PAUSE_MS - sincePlan
-    : !picked && props.stage === 'pairs' && sinceStage < LISTEN_AFTER_MS ? LISTEN_AFTER_MS - sinceStage : 0;
+    : !picked && (props.stage === 'pairs' || props.stage === 'fours') && sinceStage < LISTEN_AFTER_MS ? LISTEN_AFTER_MS - sinceStage : 0;
   const [, setTick] = useState(0);
   useEffect(() => {
     if (waitFor <= 0) return;

@@ -174,7 +174,7 @@ export function BoardsMap({ seats, stage, slides, callingRooms, onJoinPair, less
     const names = members.flatMap(s => s.occupant ? [s.occupant] : []);
     const calling = callingRooms.has(room);
     return (
-      <div key={room} data-pair-room={stage === 'pairs' ? room : undefined} style={{
+      <div key={room} data-pair-room={stage === 'pairs' ? room : undefined} data-four-room={stage === 'fours' ? room : undefined} style={{
         flex: stage === 'pairs' ? undefined : 1, minWidth: 0, position: 'relative', display: 'flex', flexDirection: 'column', gap: 4, borderRadius: 6,
         outline: calling ? '3px solid #f39c12' : 'none', outlineOffset: 2, animation: calling ? 'boardCall 1.2s infinite' : 'none',
       }}>
