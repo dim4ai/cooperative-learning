@@ -182,9 +182,14 @@ const TEACHERS: { sex: TeacherSex; name: string }[] = [
 /** The teacher's picture in the solo demo (avatars/teacherwoman.svg, teacherman.svg) */
 const teacherAvatar = (sex: TeacherSex) => sex === 'm' ? 'teacherman' : 'teacherwoman';
 
+/** The main page: co-learn.ru, on dev its dev copy */
+const MAIN_PAGE = typeof location !== 'undefined' && location.hostname.endsWith('.cz.d4-space.ru') ? 'https://landing.co-learn.cz.d4-space.ru/' : 'https://co-learn.ru/';
+
 let fastSkipped = false;
 export function DemoChoice({ onSolo, onBook, onBack }: { onSolo: (teacher: TeacherSex) => Promise<string | null>; onBook: () => void; onBack: () => void }) {
-  const [intro, setIntro] = useState(false);
+  // on co-learn.ru/demo/ the main page's «Провести демо-урок» comes straight to the lesson with the bots:
+  // a lesson with one's own class is booked from the teacher's page; «Назад» goes back to the main page
+  const [intro, setIntro] = useState(STANDALONE);
   // testing (?fast=…): straight into the lesson, no pages before it
   useEffect(() => {
     if (!FAST_BLOCK || fastSkipped) return;
@@ -192,7 +197,7 @@ export function DemoChoice({ onSolo, onBook, onBack }: { onSolo: (teacher: Teach
     const t = new URLSearchParams(location.search).get('teacher');
     void onSolo(t === 'm' ? 'm' : 'f');
   }, [onSolo]);
-  if (intro) return <SoloIntro onSolo={onSolo} onBack={() => setIntro(false)} />;
+  if (intro) return <SoloIntro onSolo={onSolo} onBack={() => (STANDALONE ? location.assign(MAIN_PAGE) : setIntro(false))} />;
   return (
     <div style={screen}>
       <div style={{ width: 460, maxWidth: '100%', display: 'flex', flexDirection: 'column', gap: 12 }}>
