@@ -85,11 +85,19 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, attrs: Record<string,
 
 // ---------- start / join ----------
 
+const HOME = location.hostname.endsWith('.cz.d4-space.ru') ? 'https://landing.co-learn.cz.d4-space.ru/' : 'https://co-learn.ru/'
+const homeLink = `<a class="home-link" href="${HOME}">← На главную co-learn</a>`
+const AUTOJOIN = 'pair.autojoin'
+
+function toStart() {
+  location.href = location.pathname + location.search
+}
+
 function startScreen(error = '') {
   app.className = 'screen'
   app.innerHTML = `
     <main class="card">
-      <a class="home-link" href="https://co-learn.ru/">← На главную co-learn</a>
+      ${homeLink}
       <h1>Занятие вдвоём</h1>
       <p>Общая доска, видео и звук для учителя и ученика. Бесплатно и без регистрации: связь идёт напрямую между вашими браузерами.</p>
       <button class="primary" id="create">Начать занятие с новым кодом</button>
@@ -136,6 +144,7 @@ function joinScreen(entry: Entry) {
   app.className = 'screen'
   app.innerHTML = `
     <main class="card">
+      ${homeLink}
       <h1>${teacher ? 'Вы учитель' : 'Занятие вдвоём'}</h1>
       ${
         teacher
@@ -152,7 +161,9 @@ function joinScreen(entry: Entry) {
       </label>
       <button class="primary" id="join">Войти</button>
       <p class="hint">Браузер спросит доступ к камере и микрофону. Без них доска тоже работает.</p>
+      <p class="write-us"><button type="button" class="link-button" id="other">Другое занятие: новое или по коду</button></p>
     </main>`
+  app.querySelector('#other')!.addEventListener('click', toStart)
   for (const btn of app.querySelectorAll<HTMLButtonElement>('[data-copy-link]')) {
     btn.addEventListener('click', async () => {
       try {
@@ -175,6 +186,13 @@ function joinScreen(entry: Entry) {
   app.querySelector('#join')!.addEventListener('click', go)
   input.addEventListener('keydown', (e) => e.key === 'Enter' && go())
   input.focus()
+  // «Вернуться на занятие» after leaving: straight back in, the name is already known
+  let again = false
+  try {
+    again = sessionStorage.getItem(AUTOJOIN) === location.hash
+    sessionStorage.removeItem(AUTOJOIN)
+  } catch {}
+  if (again) go()
 }
 
 async function getMedia(): Promise<MediaStream | null> {
@@ -1497,8 +1515,16 @@ async function lesson(entry: Entry, name: string) {
     peers.leave()
     local?.getTracks().forEach((t) => t.stop())
     app.className = 'screen'
-    app.innerHTML = `<main class="card"><h1>Вы вышли из занятия</h1><p>Доска хранилась только в ваших браузерах.</p><button class="primary" id="back">Вернуться</button></main>`
-    app.querySelector('#back')!.addEventListener('click', () => location.reload())
+    app.innerHTML = `<main class="card">${homeLink}<h1>Вы вышли из занятия</h1><p>Доска хранилась только в ваших браузерах.</p>
+      <button class="primary" id="back">Вернуться на занятие</button>
+      <p class="write-us"><button type="button" class="link-button" id="other">Другое занятие: новое или по коду</button></p></main>`
+    app.querySelector('#back')!.addEventListener('click', () => {
+      try {
+        sessionStorage.setItem(AUTOJOIN, location.hash)
+      } catch {}
+      location.reload()
+    })
+    app.querySelector('#other')!.addEventListener('click', toStart)
   })
   window.addEventListener('beforeunload', (e) => {
     // the video lives only in this tab until «Стоп»: ask before it is lost
