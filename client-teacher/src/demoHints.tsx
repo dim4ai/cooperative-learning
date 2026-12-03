@@ -20,6 +20,8 @@ interface Hint {
   open?: string;
   /** its words then */
   openText?: string;
+  /** no blinking frame round the anchor */
+  noRing?: boolean;
 }
 
 export interface HintsInput {
@@ -107,7 +109,7 @@ function pickHint(x: HintsInput, done: ReadonlySet<string>): Hint | Hint[] | nul
   const { stage, seats, students, waiting, slides } = x;
 
   // the end: the class can be let go at once, or after a few minutes' talk in their fours
-  if (x.endOpen) return { id: 'end-chat', anchor: '[data-testid="end-chat"]', prefer: { side: 'left', align: 'start' }, text:
+  if (x.endOpen) return { id: 'end-chat', anchor: '[data-testid="end-chat"]', prefer: { side: 'left', align: 'start' }, noRing: true, text:
     'После урока можно дать ребятам несколько минут поболтать в своих четвёрках: вы выйдете и их не услышите. '
     + 'Выберите любой вариант.' };
 
@@ -525,10 +527,10 @@ function Bubble({ hint }: { hint: Hint }) {
 
   return (
     <>
-      <div aria-hidden style={{
+      {!hint.noRing && <div aria-hidden style={{
         position: 'fixed', top: box.top - 4, left: box.left - 4, width: box.width + 8, height: box.height + 8,
         borderRadius: 8, border: '2px solid #f5a623', pointerEvents: 'none', zIndex: 1900, animation: 'demoHintRing 1.4s ease-in-out infinite',
-      }} />
+      }} />}
       <div ref={setBubble} role="note" data-testid="demo-hint" data-hint-id={hint.id} data-anchor={hint.anchor} style={{
         position: 'fixed', top: pos.top, left: pos.left, width: BUBBLE_W, boxSizing: 'border-box', zIndex: 1901,
         background: BG, color: '#fff', borderRadius: 8, padding: '10px 12px', fontFamily: 'sans-serif',
