@@ -94,8 +94,8 @@ function nextBlock(x: HintsInput): string {
 }
 const blockSel = (id: string) => `[data-block-id="${id}"]`;
 
-/** Who raises a hand in b9 and in the summing up (server/src/demoBots.ts, HANDS) */
-const B9_HANDS = ['Тимур', 'Соня'], B12_HANDS = ['Миша', 'Аня'];
+/** Who raises a hand in b9 (server/src/demoBots.ts, HANDS) */
+const B9_HANDS = ['Тимур', 'Соня'];
 
 /** How many students the solo demo's class has (server/src/demoBots.ts) */
 const CLASS_SIZE = 8;
@@ -188,19 +188,18 @@ function pickHint(x: HintsInput, done: ReadonlySet<string>): Hint | Hint[] | nul
       ];
       return after;
     }
-    // b9 and the summing up (b12): hands go up — the teacher hears both; then b9 asks the class what it thinks
-    const handsHere = (block === 'b9' && polls === 0) || block === 'b12';
-    if (handsHere && x.hands.up.length) return { id: 'hand', anchor: '[data-testid="hand-give"]', text: block === 'b12'
-      ? (done.has('hand:Миша') ? 'Ещё одна рука — дайте слово.' : 'Поднята рука — ученик хочет рассказать, как прошла работа в четвёрке. Дайте слово: нажмите на имя.')
-      : done.has('hand') ? 'Ещё одна рука — дайте слово.' : 'Поднята рука — у ученика вопрос. Дайте слово: нажмите на имя.' };
+    // b9: hands go up — the teacher hears both, then asks the class what it thinks
+    const handsHere = block === 'b9' && polls === 0;
+    if (handsHere && x.hands.up.length) return { id: 'hand', anchor: '[data-testid="hand-give"]', text: done.has('hand')
+      ? 'Ещё одна рука — дайте слово.'
+      : 'Поднята рука — у ученика вопрос. Дайте слово: нажмите на имя.' };
     if (handsHere && x.hands.floor) return null; // listening
     if (block === 'b9' && polls === 0 && ![...B9_HANDS].every(n => done.has(`hand:${n}`))) return null; // the next hand goes up after the line
     if (block === 'b9' && polls === 0) return { id: 'poll-new', anchor: '[data-testid="menu-task"]', open: '[data-testid="task-poll"]', openText: OPEN_POLL, text:
       'Ученики путают свойство и признак: один считает, что это одно и то же, другая — что разное. '
       + 'Узнайте прямо сейчас, что думает весь класс: «Новое задание» → «Голосование».' };
-    // the summing up: two of the fours tell how it went, then the end
-    if (block === 'b12') return ![...B12_HANDS].every(n => done.has(`hand:${n}`)) ? null
-      : { id: 'end', anchor: '[data-hint="end-lesson"]', text: 'Итоги подведены. Завершите урок и расскажите, что думаете' };
+    // the summing up: the slide, and the end
+    if (block === 'b12') return { id: 'end', anchor: '[data-hint="end-lesson"]', text: 'Завершите урок и расскажите, что думаете' };
     const material = slides.local ?? slides.material;
     const st = slides.state;
     const scenes = (st.active && material?.blocks.find(b => b.id === st.blockId)?.slides) || [];

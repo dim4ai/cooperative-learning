@@ -512,11 +512,6 @@ const HANDS: Record<string, { who: string; id: string; text: string; ms: Record<
     { who: 'Тимур', id: 'hand-b9-1', ms: { kirill: 6552, zahar: 6096, filipp: 6600, alexander: 6192, ermil: 6144 }, text: 'А разве свойство и признак — не одно и то же? Диагонали делятся пополам — вот и признак.' },
     { who: 'Соня', id: 'hand-b9-2', ms: { dasha: 6864, lera: 6936, masha: 7392, jane: 7008 }, text: 'По-моему, разное: свойство — когда уже знаем, что это параллелограмм, а признак — чтобы это доказать.' },
   ],
-  // the summing up: one of each four tells how it went (Миша's four fell for card 3, Аня's worked out card 6)
-  b12: [
-    { who: 'Миша', id: 'hand-b12-1', ms: { kirill: 9528, zahar: 8976, filipp: 10176, alexander: 8976, ermil: 8928 }, text: 'У нас самой коварной была третья карточка. Я сразу сказал «да», а получилась равнобокая трапеция. Теперь сначала рисуем, потом решаем.' },
-    { who: 'Аня', id: 'hand-b12-2', ms: { dasha: 11496, lera: 11688, masha: 12264, jane: 11664 }, text: 'А у нас — шестая. Пример никак не рисовался. Тогда посчитали углы: два соседних в сумме сто восемьдесят — значит, стороны параллельны. Шесть из шести!' },
-  ],
 };
 const HAND_FIRST_MS = 5000;
 const HAND_GAP_MS = 2500;
@@ -1540,7 +1535,7 @@ export class BotRun {
 
   private polls = 0;
   /** A poll began: each bot answers in its own time, a few quick, a few slow */
-  /** The explanations of b9 and b12: a hand goes up a moment after it starts; the next one only when the one before has said its line
+  /** The explanation of b9: a hand goes up a moment after it starts; the next one only when the one before has said its line
    *  (raised once: not again on coming back) */
   private raiseHands(stage: string, blockId?: string | null) {
     const first = HANDS[blockId ?? '']?.[0];
