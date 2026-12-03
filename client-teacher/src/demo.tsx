@@ -63,10 +63,11 @@ export const SOLO_POLL = { question: 'Свойство и признак — э�
 export const FAST_BLOCK = typeof location === 'undefined' ? null : new URLSearchParams(location.search).get('fast') || null;
 
 /** The solo demo's class in the teacher's journal: names, the device each comes in from, the seat each has.
- *  The devices are the bots' own (server/src/demoBots.ts, botUuid); Миша comes in from another one and sits apart */
+ *  The devices are the bots' own (server/src/demoBots.ts, botUuid); Миша comes in from another one and sits apart.
+ *  The desks: Миша with a girl (П1 is his), the others girl-girl, boy-girl, boy-boy — П2–П4 go to them at random, so «Трёп» differs */
 const SOLO_SEATING: [string, string][] = [
-  ['Аня', 'g0r0c0'], ['Тимур', 'g0r0c1'], ['Глеб', 'g0r1c0'], ['Соня', 'g0r1c1'],
-  ['Миша', 'g1r0c0'], ['Артём', 'g1r0c1'], ['Лена', 'g1r1c0'], ['Вика', 'g1r1c1'],
+  ['Аня', 'g0r0c0'], ['Соня', 'g0r0c1'], ['Тимур', 'g0r1c0'], ['Глеб', 'g0r1c1'],
+  ['Миша', 'g1r0c0'], ['Вика', 'g1r0c1'], ['Артём', 'g1r1c0'], ['Лена', 'g1r1c1'],
 ];
 const SOLO_BOTS = ['Аня', 'Миша', 'Лена', 'Тимур', 'Соня', 'Артём', 'Вика', 'Глеб']; // server/src/demoBots.ts, BOTS
 const botUuid = (i: number) => `00000000-0000-4000-8000-${(0x100 + i).toString(16).padStart(12, '0')}`;
