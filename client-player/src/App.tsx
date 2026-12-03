@@ -3,6 +3,7 @@
 // teacher's screen video, the sound of every room, the students' actions, the slides' pictures.
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { Clock, fmt, useClockState, useClockTime } from './clock'
+import { HomeLink } from './HomeLink'
 import { RECORDING_EXT, readRecording, releaseRecording, type Recording } from './recording'
 import { STAGE_LABELS, StudentTrack, stageMarks, type Stage } from './replay'
 import { RoomSound, useSpeaking } from './sound'
@@ -44,7 +45,7 @@ export default function App() {
     return () => { window.removeEventListener('dragover', over); window.removeEventListener('drop', drop) }
   }, [open])
 
-  if (!rec) return <OpenScreen onFiles={open} error={error} busy={busy} />
+  if (!rec) return <><HomeLink /><OpenScreen onFiles={open} error={error} busy={busy} /></>
   return <Player key={rec.code + rec.recordStart} rec={rec} onFiles={open} error={error} busy={busy} />
 }
 

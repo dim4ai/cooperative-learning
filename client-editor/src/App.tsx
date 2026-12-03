@@ -8,6 +8,7 @@ import { packLesson, unpackLesson, suggestedFileName, type Media } from './lesso
 import { pickLessonFile, saveLessonFile, canSaveInPlace } from './fileAccess'
 import { FeedbackDialog } from './Feedback'
 import { loadDraft, saveDraft } from './draft'
+import { HomeLink } from './HomeLink'
 function emptyBlock(type: BlockType): LessonBlock {
   const base = { id: nanoid(), type, duration: 10, title: BLOCK_LABELS[type], teacherNote: '', attachments: [] }
   if (type === 'group') return { ...base, type: 'group' }
@@ -181,6 +182,7 @@ export default function App() {
 
   return (
     <div style={{ display: 'flex', height: '100vh', overflow: 'hidden' }}>
+      <HomeLink />
 
       {/* Left: block chain */}
       <div style={{

@@ -28,7 +28,7 @@ function loadVideoMode(): VideoMode {
 
 export const screenStyle: CSSProperties = {
   minHeight: '100vh', display: 'flex', flexWrap: 'wrap', alignItems: 'flex-start', alignContent: 'center',
-  justifyContent: 'center', gap: '24px 128px', fontFamily: 'sans-serif', padding: 24, boxSizing: 'border-box',
+  justifyContent: 'center', gap: '24px 128px', fontFamily: 'sans-serif', padding: '48px 24px 24px', boxSizing: 'border-box', // room for «На главную» at the top
 };
 export const columnStyle: CSSProperties = { width: 320, maxWidth: '100%', display: 'flex', flexDirection: 'column', gap: 10 };
 

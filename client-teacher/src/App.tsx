@@ -3,6 +3,7 @@ import type { CSSProperties, ReactNode } from 'react';
 import { isTrackReference, LiveKitRoom, RoomAudioRenderer, useConnectionState, useLocalParticipant, useTracks, VideoTrack } from '@livekit/components-react';
 import { NameCard, NAME_CARD_BG, SpeakingRing } from './speaking';
 import { NewPollDialog, PollResults } from './Poll';
+import { HomeLink } from './HomeLink';
 import { pollMarks, usePoll, type TeacherPollView } from './pollState';
 import { AvatarProvider, useTeacherTitle } from './avatars';
 import { ConnectionState, Track } from 'livekit-client';
@@ -647,30 +648,31 @@ export default function App() {
   }, [lessonCode]);
 
   if (!lessonCode && demoEnd) {
-    return <DemoFinished end={demoEnd} onAgain={() => { setDemoEnd(null); setDemoScreen('book'); }} />;
+    return <><HomeLink /><DemoFinished end={demoEnd} onAgain={() => { setDemoEnd(null); setDemoScreen('book'); }} /></>;
   }
 
   if (!lessonCode && demoScreen === 'book') {
-    return <BookingScreen initial={media} onBack={() => setDemoScreen(null)} onStart={(d, p) => {
+    return <><HomeLink /><BookingScreen initial={media} onBack={() => setDemoScreen(null)} onStart={(d, p) => {
       setMedia(p);
       setDemo(d);
       setDemoScreen(null);
       setLessonCodeReady(d.code);
-    }} />;
+    }} /></>;
   }
 
   if (!lessonCode && (!teacher || !token)) {
-    return <LoginForm onDemo={() => setDemoScreen('book')} onLogin={(t, tok, wrapKey) => {
+    return <><HomeLink /><LoginForm onDemo={() => setDemoScreen('book')} onLogin={(t, tok, wrapKey) => {
       localStorage.setItem(TEACHER_KEY, JSON.stringify(t));
       localStorage.setItem(TOKEN_KEY, tok);
       setTeacher(t);
       setToken(tok);
       loadJournal(tok, wrapKey);
-    }} />;
+    }} /></>;
   }
 
   if (!lessonCode) {
     return (<>
+      <HomeLink />
       <MediaSetup token={token!} initial={media} error={lessonError} onUnauthorized={logout}
         onJoin={(code, p) => { setMedia(p); setLessonErrorState(''); setLessonCodeReady(code); }}
         journalLabel={journalLabel(journal.status, currentClass?.name)} onJournal={() => setJournalOpen(true)} onLogout={logout}

@@ -137,6 +137,8 @@ code {
 
 .setup-page {
   height: 100vh;
+  box-sizing: border-box;
+  padding-top: 40px; /* room for «На главную» (HomeLink.tsx) */
   --hint: #6e6150;
 }
 

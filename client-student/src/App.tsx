@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import { LiveKitRoom, RoomAudioRenderer, useTracks, VideoTrack, useLocalParticipant, useRoomContext } from '@livekit/components-react';
 import { Track, RoomEvent } from 'livekit-client';
-import { VideoRoom } from './VideoRoom';
+import { VideoRoom } from './VideoRoom'
+import { HomeLink } from './HomeLink';
 import { DeskLayout } from './DeskLayout';
 import { FoursLayout } from './FoursLayout';
 import { IndividualLayout } from './IndividualLayout';
@@ -465,11 +466,12 @@ export default function App() {
   const groupSeats = seats.filter(s => s.groupIndex === myGroupIndex);
 
   if (!name) {
-    return <NameScreen onNext={n => { setName(n); setNameState(n); }} />;
+    return <><HomeLink /><NameScreen onNext={n => { setName(n); setNameState(n); }} /></>;
   }
 
   if (!joined) {
-    return (
+    return (<>
+      <HomeLink />
       <PracticeArea
         earlyCode={earlyCode}
         error={joinError}
@@ -477,7 +479,7 @@ export default function App() {
         onMedia={setMedia}
         onJoin={code => { setLessonId(code); setJoinError(''); setMicOn(media.micOn); setJoined(true); }}
       />
-    );
+    </>);
   }
 
   if (waitingForLesson) {
