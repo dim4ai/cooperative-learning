@@ -504,7 +504,7 @@ function voiceFor(who: string, lengths: Record<string, number>, stand?: Map<stri
  *  The lines are stand-ins: the dialogues come from the lessons session; no voice yet (the clip is silent) */
 const HANDS: Record<string, { who: string; id: string; text: string; ms: Record<string, number> }[]> = {
   b9: [
-    { who: 'Тимур', id: 'hand-b9-1', ms: { kirill: 8808, zahar: 8376, filipp: 8784, alexander: 8136, ermil: 8208 }, text: 'А разве свойство и признак — не одно и то же? Диагонали делятся пополам — это и признак, и свойство, и другие так же.' },
+    { who: 'Тимур', id: 'hand-b9-1', ms: { kirill: 8880, zahar: 8496, filipp: 8856, alexander: 8208, ermil: 8304 }, text: 'А разве свойство и признак — не одно и то же? Диагонали делятся пополам — это и признак, и свойство. И другие так же.' },
     { who: 'Соня', id: 'hand-b9-2', ms: { dasha: 6864, lera: 6936, masha: 7392, jane: 7008 }, text: 'По-моему, разное: свойство — когда уже знаем, что это параллелограмм, а признак — чтобы это доказать.' },
   ],
 };
