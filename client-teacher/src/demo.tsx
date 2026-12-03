@@ -251,7 +251,7 @@ function SoloIntro({ onSolo, onBack }: { onSolo: (teacher: TeacherSex) => Promis
         <div style={introText}>
           Сосредоточьтесь не на содержании материала, а на инструментах платформы и их возможностях. Подумайте, как вы могли бы использовать их на своих занятиях.
         </div>
-        <div style={introText}>Желаем вам удачи и хорошего урока!</div>
+        <div style={introText}>Желаем вам хорошего урока!</div>
         <div style={card}>
           <b>Кем вы будете на этом уроке?</b>
           <div role="radiogroup" aria-label="Учитель" style={{ display: 'flex', gap: 8 }}>
