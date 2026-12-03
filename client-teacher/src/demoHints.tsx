@@ -358,6 +358,12 @@ function arrowStyle(side: Side, r: Box, pos: { top: number; left: number }): CSS
 
 const BG = '#2b3a55';
 
+/** «Повторить этап»: what was done is forgotten, the hints come as on first coming to the block */
+export function forgetHints(lesson: string) {
+  memory.delete(lesson);
+  stageSince.key = '';
+}
+
 export function DemoHints(props: HintsInput) {
   // what the teacher has already done once needs no more showing (noted while rendering)
   // kept outside: the lesson screen is built anew whenever the teacher walks into a room

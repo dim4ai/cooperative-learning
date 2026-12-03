@@ -1560,6 +1560,12 @@ export class BotRun {
     if (next) this.after(line.ms + HAND_GAP_MS, () => this.raiseHand(next), this.stageTimers);
   }
 
+  /** «Повторить этап»: its hands go up again, and the polls added in it are as never run */
+  again(blockId: string, polls: number) {
+    for (const l of HANDS[blockId] ?? []) this.handsRaised.delete(l.id);
+    this.polls = Math.max(0, this.polls - polls);
+  }
+
   onPoll(options: number) {
     const answers = POLL_ANSWERS[Math.min(this.polls++, POLL_ANSWERS.length - 1)];
     const order = [...BOTS].sort(() => Math.random() - 0.5);

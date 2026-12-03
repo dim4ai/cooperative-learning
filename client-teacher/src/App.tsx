@@ -13,8 +13,8 @@ import type { Marks, Seat, SeatNames } from './SeatingMap';
 import { useTeacherSlides, BlockNotes, ExplainBoard, LessonPlan, LessonPreview, MaterialPanel, UnderstoodPanel, type TeacherSlides } from './LessonSlides';
 import { ClassCamVideo, ClassCams, useClassCam, useClassCamsRoom, type CamsInfo } from './classCams';
 import { MediaSetup, SidebarMediaToggles, VIDEO_MODE_LABELS, type DemoStart, type VideoMode } from './MediaSetup';
-import { DemoBanner, DemoChoice, DemoFinished, SoloGuide, STANDALONE, soloPollDue, SOLO_CLASS_ID, SOLO_JOURNAL, SOLO_POLL, FAST_BLOCK, soloBlockOff, startSolo, repeatBlock, type DemoEnd, type DemoTimes } from './demo';
-import { DemoHints } from './demoHints';
+import { DemoBanner, DemoChoice, DemoFinished, SoloGuide, STANDALONE, soloPollDue, SOLO_CLASS_ID, SOLO_JOURNAL, SOLO_POLL, FAST_BLOCK, soloBlockOff, startSolo, type DemoEnd, type DemoTimes } from './demo';
+import { DemoHints, forgetHints } from './demoHints';
 import { BookingScreen, hasBookingLink } from './booking';
 import { EndLessonDialog } from './EndLessonDialog';
 import { StartLessonDialog } from './StartLessonDialog';
@@ -652,6 +652,7 @@ export default function App() {
 
   // After the question the answers open by themselves; the teacher goes back to the slide from there
   const [mapOpen, setMapOpen] = useState(false);
+  const [hintsGen, setHintsGen] = useState(0); // «Повторить этап»: the hints start over
   // Before the lesson the teacher may look through it alone, in place of the seating
   const [previewTab, setPreviewTab] = useState(false);
   const [screenPick, setScreenPick] = useState(0);
@@ -1030,7 +1031,7 @@ export default function App() {
 
         <div style={{ marginTop: 'auto' }} />
         {demo?.solo && slides.state.block && state.stage !== 'waiting' && (
-          <button data-testid="demo-repeat" onClick={() => repeatBlock(slides.state.block!)} style={{
+          <button data-testid="demo-repeat" onClick={() => { forgetHints(lessonCode); setHintsGen(g => g + 1); socket.emit('demo:repeat'); }} style={{
             marginBottom: 14, padding: '8px 10px', borderRadius: 8, border: '1px solid #ccc', background: '#fff',
             color: '#222', fontSize: 13, cursor: 'pointer',
           }}>↻ Повторить этап</button>
@@ -1144,7 +1145,7 @@ export default function App() {
 
       {demo?.solo && <DemoVoice stage={state.stage} room={inSmallRoom ? livekit?.room ?? null : 'class'} />}
       <HighFive room={inSmallRoom ? livekit?.room ?? null : null} />
-      {demo?.solo && lessonCode && <DemoHints lesson={lessonCode} stage={state.stage} seats={seats} students={students.map(p => p.name)} waiting={waitingSeat}
+      {demo?.solo && lessonCode && <DemoHints key={hintsGen} lesson={lessonCode} stage={state.stage} seats={seats} students={students.map(p => p.name)} waiting={waitingSeat}
         previewOpen={preview} slides={slides} mapOpen={mapOpen} calling={callingRooms} calls={calls} room={inSmallRoom ? livekit?.room ?? null : null}
         quiet={!!(inSmallRoom && livekit?.quiet)} activity={activity} poll={poll} newTask={newTask} lessonPick={lessonPick} journalChosen={!!currentClass} atDesks={!!state.atDesks} journalOpen={journalOpen} endOpen={endDialog} hands={hands} replyWaits={!!demoReply && demoReply.room === livekit?.room} legs={!!legs} />}
       {/* at a group's board the task is over the board already: the notes would only take room there */}

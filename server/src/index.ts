@@ -1479,9 +1479,9 @@ function addLiveBlock(lesson: LessonRuntime, b: { type?: unknown; title?: unknow
 
 /** Make a block the current one. Its slides are on the board at once: in the explanation for all
  *  to see, in a work block as the sheet each group writes on */
-function enterBlock(lesson: LessonRuntime, block: Block) {
+function enterBlock(lesson: LessonRuntime, block: Block, again = false) {
   const st = lesson.slides;
-  if (block.id !== st.blockId) { st.blockId = block.id; st.index = 0; }
+  if (block.id !== st.blockId || again) { st.blockId = block.id; st.index = 0; }
   st.active = block.slides.length > 0;
   lesson.block = block.id;
 }
@@ -1649,29 +1649,31 @@ function stageOf(block: Block): Stage | null {
   return STAGES.includes(block.type as Stage) ? block.type as Stage : null;
 }
 
-async function startBlock(code: string, lesson: LessonRuntime, blockId: string) {
+/** again: the solo demo's «Повторить этап» — the running block from the start, as if entered anew */
+async function startBlock(code: string, lesson: LessonRuntime, blockId: string, again = false) {
   const block = lesson.material?.blocks.find(b => b.id === blockId);
   const stage = block && stageOf(block);
   if (!block || !stage) return;
+  const fresh = block.id !== lesson.block || again;
   // pressing the running block again doesn't start its time over
-  if (block.id !== lesson.block || lesson.timerTotalMs === null) setStageTimer(lesson, block.duration);
-  if (block.id !== lesson.block) resetActivity(lesson);
+  if (fresh || lesson.timerTotalMs === null) setStageTimer(lesson, block.duration);
+  if (fresh) resetActivity(lesson);
   // A new explanation is a new topic: last topic's marks would say nothing about it
-  if (block.type === 'group' && block.id !== lesson.block) clearMarks(lesson);
-  const pollStarts = !!block.poll && block.id !== lesson.block && !lesson.polls.has(block.id);
-  if (block.id !== lesson.block && stage === lesson.stage) clearCalls(lesson); // a new stage clears them in changeStage
+  if (block.type === 'group' && fresh) clearMarks(lesson);
+  const pollStarts = !!block.poll && fresh && !lesson.polls.has(block.id);
+  if (fresh && stage === lesson.stage) clearCalls(lesson); // a new stage clears them in changeStage
   // the solo demo: back to a block is that block from the start, every board as it was given (its starter only)
-  if (lesson.bots && block.id !== lesson.block) {
+  if (lesson.bots && fresh) {
     const ids = new Set([block.id, ...block.slides.map(sl => sl.id)]);
     const ofBlock = (key: string) => ids.has(key.slice(key.lastIndexOf('#') + 1));
     for (const key of [...lesson.boards.keys()]) if (ofBlock(key)) lesson.boards.delete(key);
     for (const key of [...lesson.roomPositions.keys()]) if (ofBlock(key)) lesson.roomPositions.delete(key); // the cards back where they were given
     for (const key of [...lesson.laidSheets.keys()]) if (ofBlock(key)) lesson.laidSheets.delete(key); // laid anew, as they are now
   }
-  enterBlock(lesson, block);
+  enterBlock(lesson, block, again);
   broadcastSlides(lesson);
   pushBoards(lesson);
-  if (stage !== lesson.stage) await changeStage(code, lesson, stage);
+  if (stage !== lesson.stage || again) await changeStage(code, lesson, stage); // again: the class and the bots from the start
   else broadcastState(code, lesson); // the new block's time
   if (pollStarts && block.poll) lesson.bots?.onPoll(block.poll.options.length);
   // the same stage again: everyone stays where they are, and writes there for this block
@@ -2513,6 +2515,25 @@ io.on('connection', async (socket) => {
       if (role !== 'teacher') return;
       if (lesson.bots && !soloBlockOpen(String(blockId))) return; // the solo demo skips it: pale in the plan
       await startBlock(code, lesson, blockId);
+    });
+
+    // The solo demo's «Повторить этап»: the running block from the start, without the polls added in it.
+    // A poll added there is repeated as the block it was added in
+    socket.on('demo:repeat', async () => {
+      if (role !== 'teacher' || !lesson.bots || !lesson.material || lesson.stage === 'waiting') return;
+      const blocks = lesson.material.blocks;
+      let at = blocks.findIndex(b => b.id === lesson.block);
+      while (at > 0 && isLiveBlock(blocks[at].id)) at--;
+      if (at < 0) return;
+      const block = blocks[at];
+      let polls = 0;
+      while (blocks[at + 1] && isLiveBlock(blocks[at + 1].id)) { lesson.polls.delete(blocks[at + 1].id); blocks.splice(at + 1, 1); polls++; }
+      lesson.polls.delete(block.id);
+      lastAdded.delete(lesson);
+      console.log(`[${code}] demo: ${block.id} again`);
+      lesson.bots.again(block.id, polls);
+      if (polls) broadcastSlides(lesson, { material: true });
+      await startBlock(code, lesson, block.id, true);
     });
 
     // A task the lesson file doesn't have: into the plan after the running one, and started at once if asked
