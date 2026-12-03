@@ -1,5 +1,6 @@
 // GENERATED COPY of client-student/src/avatars.tsx — do not edit here, edit the original and run scripts/sync-slides.sh
-// Student avatars: a built-in set of animal pictures (Microsoft Fluent Emoji, MIT — avatars/LICENSE.txt).
+// Avatars: a built-in set of animal pictures, and two teacher ones only the teacher picks from
+// (Microsoft Fluent Emoji, MIT — avatars/LICENSE.txt).
 // Only the id travels over the network; every client has the same pictures.
 // Canonical copy: client-student/src (avatars.tsx + avatars/); scripts/sync-slides.sh copies both
 // into client-teacher.
@@ -14,8 +15,10 @@ export const AVATARS: Readonly<Record<string, string>> = Object.fromEntries(
 );
 /** For anyone who hasn't picked one: a neutral silhouette (avatars/default.svg) */
 export const DEFAULT_AVATAR = AVATARS.default;
-/** What can be picked — everything but the default */
-export const AVATAR_IDS: readonly string[] = Object.keys(AVATARS).filter(id => id !== 'default').sort();
+/** What a student can pick — everything but the default and the teacher pictures */
+export const AVATAR_IDS: readonly string[] = Object.keys(AVATARS).filter(id => id !== 'default' && !id.startsWith('teacher')).sort();
+/** The teacher's own pictures (avatars/teacher*.svg), shown first in the teacher's picker */
+export const TEACHER_AVATAR_IDS: readonly string[] = Object.keys(AVATARS).filter(id => id.startsWith('teacher')).sort();
 
 const AVATAR_KEY = 'avatar';
 
@@ -80,7 +83,7 @@ export function useAvatarUrl(identity: string | null | undefined): string | unde
 }
 
 /** Grid to pick an avatar from (or none) */
-export function AvatarPicker({ value, onChange }: { value: string | null; onChange: (id: string | null) => void }) {
+export function AvatarPicker({ value, onChange, teacher = false }: { value: string | null; onChange: (id: string | null) => void; teacher?: boolean }) {
   const cell = (selected: boolean) => ({
     width: 40, height: 40, padding: 3, borderRadius: 8, cursor: 'pointer', boxSizing: 'border-box' as const,
     border: selected ? '2px solid #4a90e2' : '2px solid transparent',
@@ -91,7 +94,7 @@ export function AvatarPicker({ value, onChange }: { value: string | null; onChan
       <button role="radio" aria-checked={value === null} title="Обычная" onClick={() => onChange(null)} style={cell(value === null)}>
         <img src={DEFAULT_AVATAR} alt="Обычная" style={{ width: '100%', height: '100%', display: 'block' }} />
       </button>
-      {AVATAR_IDS.map(id => (
+      {(teacher ? [...TEACHER_AVATAR_IDS, ...AVATAR_IDS] : AVATAR_IDS).map(id => (
         <button key={id} role="radio" aria-checked={value === id} title={id} onClick={() => onChange(id)} style={cell(value === id)}>
           <img src={AVATARS[id]} alt={id} style={{ width: '100%', height: '100%', display: 'block' }} />
         </button>

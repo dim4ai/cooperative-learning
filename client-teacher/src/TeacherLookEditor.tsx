@@ -62,7 +62,7 @@ export function TeacherLookEditor() {
       <input ref={fileRef} type="file" accept="image/*" style={{ display: 'none' }}
         onChange={e => { onFile(e.target.files?.[0]); e.target.value = ''; }} />
       {error && <div style={{ color: '#e74c3c', fontSize: 13 }}>{error}</div>}
-      {picking && <AvatarPicker value={profile.avatar} onChange={id => { save({ avatar: id, photo: null }); setPicking(false); }} />}
+      {picking && <AvatarPicker teacher value={profile.avatar} onChange={id => { save({ avatar: id, photo: null }); setPicking(false); }} />}
       {unsaved && (
         <button data-testid="profile-save" onClick={() => updateJournal(d => ({ ...d, profile }))} style={{
           padding: '7px 10px', fontSize: 14, borderRadius: 6, border: '1px solid #4a90e2', background: '#fff', color: '#4a90e2', cursor: 'pointer',

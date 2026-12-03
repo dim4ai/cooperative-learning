@@ -1,6 +1,7 @@
 // src/socket.ts in the standalone demo: the same module, but the socket goes to the server in this tab (bus.ts)
 import { ClientSocket } from './bus';
 import { getTeacherProfile, lookOf } from '../src/teacherProfile';
+import { soloTeacherAvatar } from '../src/demo';
 
 let lessonCode = '';
 let authToken = '';
@@ -15,5 +16,5 @@ export function setAuthToken(token: string) {
 
 export const socket = new ClientSocket(cb => {
   const p = getTeacherProfile();
-  cb({ name: 'Teacher', role: 'teacher', lessonId: lessonCode, token: authToken, avatar: p.photo ? null : p.avatar, look: lookOf(p) });
+  cb({ name: 'Teacher', role: 'teacher', lessonId: lessonCode, token: authToken, avatar: p.photo ? null : soloTeacherAvatar() ?? p.avatar, look: lookOf(p) });
 });

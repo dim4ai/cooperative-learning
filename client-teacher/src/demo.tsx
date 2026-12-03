@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { CSSProperties } from 'react';
 import type { JournalData } from './journal';
+import { AVATARS } from './avatars';
 
 export interface DemoTimes { endsAt: number; noStudentsAt: number | null; solo?: boolean }
 export interface DemoEnd { token: string; reason: string | null; solo?: boolean }
@@ -179,6 +180,8 @@ const TEACHERS: { sex: TeacherSex; name: string }[] = [
   { sex: 'f', name: 'Татьяна Алексеевна' },
   { sex: 'm', name: 'Николай Иванович' },
 ];
+/** The teacher's picture in the solo demo (avatars/teacherwoman.svg, teacherman.svg) */
+const teacherAvatar = (sex: TeacherSex) => sex === 'm' ? 'teacherman' : 'teacherwoman';
 
 export function DemoChoice({ onSolo, onBook, onBack }: { onSolo: (teacher: TeacherSex) => Promise<string | null>; onBook: () => void; onBack: () => void }) {
   const [intro, setIntro] = useState(false);
@@ -256,9 +259,9 @@ function SoloIntro({ onSolo, onBack }: { onSolo: (teacher: TeacherSex) => Promis
           <div role="radiogroup" aria-label="Учитель" style={{ display: 'flex', gap: 8 }}>
             {TEACHERS.map(t => (
               <button key={t.sex} role="radio" aria-checked={teacher === t.sex} data-testid={`teacher-${t.sex}`} onClick={() => setTeacher(t.sex)} style={{
-                flex: 1, padding: '12px 4px', borderRadius: 6, cursor: 'pointer',
+                flex: 1, padding: '10px 4px', borderRadius: 6, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 10,
                 fontSize: 14, color: '#222', border: `2px solid ${teacher === t.sex ? '#4a90e2' : '#ddd'}`, background: teacher === t.sex ? '#e7f1fc' : '#fff',
-              }}>{t.name}</button>
+              }}><img src={AVATARS[teacherAvatar(t.sex)]} alt="" style={{ width: 44, height: 44 }} />{t.name}</button>
             ))}
           </div>
           <button data-testid="solo-start" onClick={solo} disabled={starting} style={{ ...primary, opacity: starting ? 0.5 : 1 }}>
@@ -273,11 +276,13 @@ function SoloIntro({ onSolo, onBack }: { onSolo: (teacher: TeacherSex) => Promis
 }
 
 /** Who teaches in this solo demo: «Повторить этап» starts it again with the same teacher */
-let soloTeacher: TeacherSex = 'f';
+let soloTeacher: TeacherSex | null = null;
+/** The solo demo teacher's picture, shown to the class; null outside the solo demo */
+export const soloTeacherAvatar = () => soloTeacher && teacherAvatar(soloTeacher);
 
 /** «Повторить этап» (solo demo only): the demo starts anew right on this block, the class already seated */
 export function repeatBlock(block: string) {
-  location.assign(`${location.pathname}?${new URLSearchParams({ fast: block, teacher: soloTeacher })}`);
+  location.assign(`${location.pathname}?${new URLSearchParams({ fast: block, teacher: soloTeacher ?? 'f' })}`);
 }
 
 export async function startSolo(teacher: TeacherSex = 'f'): Promise<{ code: string; token: string } | { error: string }> {

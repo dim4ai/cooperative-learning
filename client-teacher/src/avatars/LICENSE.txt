@@ -1,4 +1,4 @@
-Animal avatars: Microsoft Fluent Emoji (Flat style), https://github.com/microsoft/fluentui-emoji
+Avatars (animals, teacherman, teacherwoman): Microsoft Fluent Emoji (Flat style), https://github.com/microsoft/fluentui-emoji
 
 MIT License
 
