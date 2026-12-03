@@ -97,7 +97,7 @@ function Picker({ onBooked, onBack }: { onBooked: (token: string, b: Booking) =>
   return (
     <div style={screenStyle}>
       <div style={{ ...columnStyle, width: 460 }}>
-        <h3 style={{ margin: 0 }}>Забронировать демо-урок</h3>
+        <h3 style={{ margin: 0 }}>Забронировать урок</h3>
         <div style={{ color: '#666', fontSize: 13, lineHeight: 1.4 }}>
           Выберите время заранее: код для учеников будет сразу, а место останется за вами. Без регистрации и журнала,
           до 32 учеников, урок идёт час, вход открывается за 15 минут. Время указано ваше.
@@ -189,7 +189,7 @@ function Card({ token, booking, initial, onStart, onGone }: {
         </div>
       )}
       <div style={columnStyle}>
-        <h3 style={{ margin: 0 }}>Ваш демо-урок</h3>
+        <h3 style={{ margin: 0 }}>Ваш урок</h3>
         <div data-testid="booking-when" style={{ fontSize: 15 }}>{dateTimeText(booking.startsAt)}</div>
         <div style={{ color: '#666', fontSize: 13 }}>
           {open ? 'Вход открыт' : `Вход откроется в ${timeText(booking.opensAt)}`}, урок закончится в {timeText(booking.endsAt)}

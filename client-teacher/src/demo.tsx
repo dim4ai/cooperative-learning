@@ -27,7 +27,7 @@ export function DemoBanner({ times, clockSkew }: { times: DemoTimes; clockSkew: 
       padding: '6px 16px', fontSize: 13, display: 'flex', flexWrap: 'wrap', gap: '2px 16px',
       background: urgent ? '#fdf1d6' : '#eef3fa', color: urgent ? '#8a5a00' : '#46607f',
     }}>
-      <span data-testid="demo-left">{ending ? `Демо-урок закончится через ${clock(left)}` : `Демо-урок: осталось ${clock(left)}`}</span>
+      <span data-testid="demo-left">{ending ? `Урок закончится через ${clock(left)}` : `Урок: осталось ${clock(left)}`}</span>
       {times.noStudentsAt !== null && (
         <span data-testid="demo-no-students">Если никто не войдёт, занятие закроется через {clock(times.noStudentsAt - serverNow)}</span>
       )}
@@ -39,7 +39,7 @@ function endText({ reason }: DemoEnd): string {
   return reason === 'time is up' ? 'Час закончился.'
     : reason === 'no teacher' ? 'Вы вышли из урока, поэтому он завершился.'
     : reason === 'no students' ? 'За 15 минут после начала никто не вошёл, поэтому занятие закрылось.'
-    : 'Демо-урок завершён.';
+    : 'Урок завершён.';
 }
 
 // The point of the demo: what the teacher thought of it
@@ -97,7 +97,7 @@ export function DemoFinished({ end, onAgain }: { end: DemoEnd; onAgain: () => vo
           }}>{sending ? 'Отправляем…' : 'Отправить отзыв'}</button>
         </>}
         <button onClick={onAgain} style={{ border: 'none', background: 'transparent', color: '#888', cursor: 'pointer', fontSize: 13 }}>
-          К началу демо
+          Забронировать новый урок
         </button>
       </div>
     </div>

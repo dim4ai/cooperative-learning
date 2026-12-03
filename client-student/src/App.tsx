@@ -587,7 +587,7 @@ export default function App() {
           : <strong data-testid="stage-label">{atDesk ? 'До начала урока: вы за своим столом' : (poll && lessonState.stage === 'group' ? 'Голосование' : STAGE_LABELS[lessonState.stage])}</strong>}
         {demoLeft !== null && demoLeft <= 300 && (
           <span data-testid="demo-ending" style={{ color: '#b9770e', fontSize: 13 }}>
-            Демо-урок закончится через {Math.floor(demoLeft / 60)}:{String(demoLeft % 60).padStart(2, '0')}
+            Урок закончится через {Math.floor(demoLeft / 60)}:{String(demoLeft % 60).padStart(2, '0')}
           </span>
         )}
         {!newcomer && <span style={{ color: '#888', marginLeft: 'auto' }}>
