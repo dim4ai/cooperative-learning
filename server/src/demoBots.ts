@@ -1523,7 +1523,7 @@ export class BotRun {
   /** A poll began: each bot answers in its own time, a few quick, a few slow */
   /** The explanation of b9: a hand goes up a moment after it starts; the next one only when the one before has said its line
    *  (raised once: not again on coming back) */
-  private raiseHands(stage: string, blockId?: string | null) {
+  raiseHands(stage: string, blockId?: string | null) {
     const first = HANDS[blockId ?? '']?.[0];
     if (stage !== 'group' || !first || this.handsRaised.has(first.id)) return;
     this.after(HAND_FIRST_MS, () => this.raiseHand(first), this.stageTimers);

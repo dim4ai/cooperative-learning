@@ -1674,7 +1674,10 @@ async function startBlock(code: string, lesson: LessonRuntime, blockId: string, 
   broadcastSlides(lesson);
   pushBoards(lesson);
   if (stage !== lesson.stage || again) await changeStage(code, lesson, stage); // again: the class and the bots from the start
-  else broadcastState(code, lesson); // the new block's time
+  else {
+    broadcastState(code, lesson); // the new block's time
+    if (fresh) lesson.bots?.raiseHands(stage, block.id); // one explanation right after another (b1 → b9): its hands go up too
+  }
   if (pollStarts && block.poll) lesson.bots?.onPoll(block.poll.options.length);
   // the same stage again: everyone stays where they are, and writes there for this block
   for (const p of lesson.participants.values()) noteRoom(lesson, p);
