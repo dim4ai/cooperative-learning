@@ -47,12 +47,11 @@ export function SelfPreview({ small = false }: { small?: boolean }) {
     }}>
       {hasVideo
         ? <VideoTrack trackRef={localTrackRef} style={{ width: '100%', height: '100%', objectFit: 'cover', borderRadius: 8 }} />
-        : <div style={{ height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', paddingBottom: 14, boxSizing: 'border-box' }}>
-            {selfAvatar && <img src={selfAvatar} alt="" data-testid="self-avatar" style={{ height: '62%' }} />}
-          </div>}
-      <div style={{ position: 'absolute', bottom: 4, left: 0, right: 0, textAlign: 'center', fontSize: 11, pointerEvents: 'none', ...(hasVideo ? { color: '#fff', textShadow: '0 1px 3px rgba(0,0,0,0.7)' } : { color: '#444', fontWeight: 'bold' }) }}>
+        : selfAvatar && <img src={selfAvatar} alt={title} title={title} data-testid="self-avatar" style={{ width: '100%', height: '100%', objectFit: 'contain', display: 'block' }} />}
+      {/* the name over the video; without it the picture alone fills the tile */}
+      {hasVideo && <div style={{ position: 'absolute', bottom: 4, left: 0, right: 0, textAlign: 'center', fontSize: 11, pointerEvents: 'none', color: '#fff', textShadow: '0 1px 3px rgba(0,0,0,0.7)' }}>
         {title}
-      </div>
+      </div>}
     </div>
   );
 }
