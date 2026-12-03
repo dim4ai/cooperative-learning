@@ -58,6 +58,8 @@ export interface HintsInput {
   journalOpen: boolean;
   /** the «Завершить урок» dialog is open */
   endOpen: boolean;
+  /** the solo demo's «Говорить всем» is on (in pairs) */
+  voiceAll: boolean;
   /** raised hands, and who has the word */
   hands: Hands;
   /** the group in this room waits for the teacher's answer */
@@ -282,6 +284,10 @@ function pickHint(x: HintsInput, done: ReadonlySet<string>): Hint | Hint[] | nul
       }
       return done.has('room-back') ? null : { id: 'room-back', anchor: '[data-hint="room-back"]', text: 'Вы у доски учеников. Вернуться в класс — эта кнопка' };
     }
+    // pairs: before they set to work, the task is told to all the pairs at once
+    if (stage === 'pairs' && !done.has('voice:done')) return x.voiceAll
+      ? { id: 'voice-off', anchor: '[data-testid="voice-all"]', text: 'Вас слышат все пары. Объясните задание: что обсуждают и сколько у них времени. Потом нажмите кнопку ещё раз, чтобы выключить.' }
+      : { id: 'voice-on', anchor: '[data-testid="voice-all"]', text: 'Сначала объясните задание сразу всем парам: нажмите «Говорить всем» — вас услышат за каждой партой.' };
     // in the classroom: a bell first
     const ringing = Object.keys(x.calls).find(r => x.calling.has(r)) ?? [...x.calling][0];
     if (ringing) {
@@ -386,6 +392,7 @@ export function DemoHints(props: HintsInput) {
   if (props.room && props.quiet) { if (props.stage === 'pairs') now.add('spy'); } // the detective's scene is the pairs'
   else if (props.room) { now.add(`visit:${props.room}`); now.add('in-room'); } else if (done.has('in-room')) now.add('room-back');
   if (props.room && props.stage === 'pairs') now.add('pair-listen');
+  if (props.voiceAll) now.add('voice:on'); else if (done.has('voice:on')) now.add('voice:done'); // told the pairs, and off
   if ([...now].some(id => !done.has(id))) setDone(new Set([...done, ...now]));
   if (slideAt && !firstSlide) setFirstSlide(slideAt);
 

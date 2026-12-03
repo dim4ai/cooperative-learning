@@ -662,6 +662,7 @@ export default function App() {
   // After the question the answers open by themselves; the teacher goes back to the slide from there
   const [mapOpen, setMapOpen] = useState(false);
   const [hintsGen, setHintsGen] = useState(0); // «Повторить этап»: the hints start over
+  const [demoVoice, setDemoVoice] = useState(false); // the solo demo's «Говорить всем», in pairs
   // Before the lesson the teacher may look through it alone, in place of the seating
   const [previewTab, setPreviewTab] = useState(false);
   const [screenPick, setScreenPick] = useState(0);
@@ -671,6 +672,7 @@ export default function App() {
     wasAsking.current = slides.understood.asking;
   }, [slides.understood.asking]);
   useEffect(() => { setMapOpen(false); }, [slides.state.block, state.stage]);
+  useEffect(() => { setDemoVoice(false); }, [state.stage]); // «Говорить всем» goes off with the stage
   const [callsStage, setCallsStage] = useState(state.stage);
   if (callsStage !== state.stage) { setCallsStage(state.stage); setCalls({}); }
   useEffect(() => { if (!Object.keys(slides.understood.marks).length && !slides.understood.asking) setMapOpen(false); }, [slides.understood]);
@@ -988,7 +990,18 @@ export default function App() {
             <SidebarMediaToggles prefs={media} onChange={() => {}} camAllowed={camAllowed} />
           </DemoOff>
         )}
-        {demo?.solo && !inSmallRoom && (state.stage === 'individual' || state.stage === 'pairs' || state.stage === 'fours') && (
+        {/* pairs: the task is told to all at once first — the button looks and toggles as the real one (no sound in the demo) */}
+        {demo?.solo && !inSmallRoom && state.stage === 'pairs' && (
+          <button data-testid="voice-all" onClick={() => setDemoVoice(v => !v)}
+            style={{
+              marginTop: 8, padding: '8px 6px', borderRadius: 6, cursor: 'pointer', fontSize: 12, fontWeight: 'bold', textAlign: 'center',
+              border: demoVoice ? 'none' : '1px solid #4a90e2', background: demoVoice ? '#e67e22' : '#fff', color: demoVoice ? '#fff' : '#2a6bb8',
+              animation: demoVoice ? 'pairPulse 1.6s infinite' : 'none',
+            }}>
+            {demoVoice ? '🔊 Вас слышат все · выключить' : '🔊 Говорить всем'}
+          </button>
+        )}
+        {demo?.solo && !inSmallRoom && (state.stage === 'individual' || state.stage === 'fours') && (
           <DemoOff style={{ marginTop: 8 }} note="Сказать что-то сразу всем группам — задание или сколько осталось времени, — не заходя к каждой.">
             <button tabIndex={-1} style={{ width: '100%', padding: '8px 6px', borderRadius: 6, fontSize: 12, fontWeight: 'bold', border: '1px solid #4a90e2', background: '#fff', color: '#2a6bb8' }}>🔊 Говорить всем</button>
           </DemoOff>
@@ -1040,7 +1053,7 @@ export default function App() {
 
         <div style={{ marginTop: 'auto' }} />
         {demo?.solo && slides.state.block && state.stage !== 'waiting' && (
-          <button data-testid="demo-repeat" onClick={() => { forgetHints(lessonCode); setHintsGen(g => g + 1); socket.emit('demo:repeat'); }} style={{
+          <button data-testid="demo-repeat" onClick={() => { forgetHints(lessonCode); setHintsGen(g => g + 1); setDemoVoice(false); socket.emit('demo:repeat'); }} style={{
             marginBottom: 14, padding: '8px 10px', borderRadius: 8, border: '1px solid #ccc', background: '#fff',
             color: '#222', fontSize: 13, cursor: 'pointer',
           }}>↻ Повторить этап</button>
@@ -1154,7 +1167,7 @@ export default function App() {
 
       {demo?.solo && <DemoVoice stage={state.stage} room={inSmallRoom ? livekit?.room ?? null : 'class'} />}
       <HighFive room={inSmallRoom ? livekit?.room ?? null : null} />
-      {demo?.solo && lessonCode && <DemoHints key={hintsGen} lesson={lessonCode} stage={state.stage} seats={seats} students={students.map(p => p.name)} waiting={waitingSeat}
+      {demo?.solo && lessonCode && <DemoHints key={hintsGen} voiceAll={demoVoice} lesson={lessonCode} stage={state.stage} seats={seats} students={students.map(p => p.name)} waiting={waitingSeat}
         previewOpen={preview} slides={slides} mapOpen={mapOpen} calling={callingRooms} calls={calls} room={inSmallRoom ? livekit?.room ?? null : null}
         quiet={!!(inSmallRoom && livekit?.quiet)} activity={activity} poll={poll} newTask={newTask} lessonPick={lessonPick} journalChosen={!!currentClass} atDesks={!!state.atDesks} journalOpen={journalOpen} endOpen={endDialog} hands={hands} replyWaits={!!demoReply && demoReply.room === livekit?.room} legs={!!legs} />}
       {/* at a group's board the task is over the board already: the notes would only take room there */}
