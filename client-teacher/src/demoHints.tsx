@@ -190,7 +190,7 @@ function pickHint(x: HintsInput, done: ReadonlySet<string>): Hint | Hint[] | nul
     }
     // b9: hands go up — the teacher hears both, then asks the class what it thinks
     const handsHere = block === 'b9' && polls === 0;
-    if (handsHere && x.hands.up.length) return { id: 'hand', anchor: '[data-testid="hand-give"]', prefer: { side: 'left', align: 'start' }, text: done.has('hand')
+    if (handsHere && x.hands.up.length) return { id: 'hand', anchor: '[data-testid="hand-give"]', text: done.has('hand')
       ? 'Ещё одна рука — дайте слово.'
       : 'Поднята рука — у ученика вопрос. Дайте слово: нажмите на имя.' };
     if (handsHere && x.hands.floor) return null; // listening
