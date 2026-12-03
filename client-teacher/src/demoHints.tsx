@@ -139,7 +139,7 @@ function pickHint(x: HintsInput, done: ReadonlySet<string>): Hint | Hint[] | nul
       if (!done.has(`visit:${room}`)) return { id: 'newcomer', anchor: '[data-testid="newcomer-talk"]', text:
         'Кто-то зашёл с нового устройства — его посадили за отдельную парту. Поговорите с ним: 💬' };
       return x.journalOpen
-        ? { id: 'journal-link', anchor: '[data-testid="unmatched"] select', text: 'Укажите, кто это — Миша. Он сразу сядет на своё место из журнала.' }
+        ? { id: 'journal-link', anchor: '[data-testid="unmatched"] select', prefer: { side: 'right', align: 'start' }, text: 'Укажите, кто это — Миша. Он сразу сядет на своё место из журнала.' }
         : { id: 'journal', anchor: '[data-testid="journal-open"]', text: 'Откройте журнал класса и отметьте, кто это.' };
     }
     if (x.journalOpen) return allIn ? { id: 'journal-close', anchor: '[data-testid="journal-choose"]', text: 'Миша на своём месте. Закройте журнал' } : null;
