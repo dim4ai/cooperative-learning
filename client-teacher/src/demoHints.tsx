@@ -15,7 +15,7 @@ import type { Hands } from './HandsPanel';
 const OPEN_POLL = 'Создайте новое задание: голосование.';
 
 interface Hint {
-  id: string; anchor: string; text: string; prefer?: { side: 'below' | 'above' | 'right'; align: 'start' | 'end' };
+  id: string; anchor: string; text: string; prefer?: { side: 'below' | 'above' | 'right' | 'left'; align: 'start' | 'end' };
   /** while this is on screen (the item in the opened menu), the bubble points at it from the right, off the menu */
   open?: string;
   /** its words then */
@@ -190,7 +190,7 @@ function pickHint(x: HintsInput, done: ReadonlySet<string>): Hint | Hint[] | nul
     }
     // b9: hands go up — the teacher hears both, then asks the class what it thinks
     const handsHere = block === 'b9' && polls === 0;
-    if (handsHere && x.hands.up.length) return { id: 'hand', anchor: '[data-testid="hand-give"]', text: done.has('hand')
+    if (handsHere && x.hands.up.length) return { id: 'hand', anchor: '[data-testid="hand-give"]', prefer: { side: 'left', align: 'start' }, text: done.has('hand')
       ? 'Ещё одна рука — дайте слово.'
       : 'Поднята рука — у ученика вопрос. Дайте слово: нажмите на имя.' };
     if (handsHere && x.hands.floor) return null; // listening
@@ -336,6 +336,7 @@ function place(r: Box, bubbleH: number, prefer?: Hint['prefer']): { side: Side; 
   const midX = r.left + r.width / 2 - BUBBLE_W / 2;
   if (prefer) {
     if (prefer.side === 'right') return { side: 'right', top: clampTop(midY), left: clampLeft(r.left + r.width + GAP) };
+    if (prefer.side === 'left') return { side: 'left', top: clampTop(midY), left: Math.max(8, r.left - GAP - BUBBLE_W) };
     const left = clampLeft(prefer.align === 'start' ? r.left : r.left + r.width - BUBBLE_W);
     if (prefer.side === 'below' && r.top + r.height + GAP + bubbleH < vh) return { side: 'below', top: r.top + r.height + GAP, left };
     if (prefer.side === 'above' && r.top - GAP - bubbleH > 0) return { side: 'above', top: r.top - GAP - bubbleH, left };
