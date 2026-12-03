@@ -156,7 +156,7 @@ export function DemoFinished({ end, onAgain }: { end: DemoEnd; onAgain: () => vo
           }}>{sending ? 'Отправляем…' : 'Отправить отзыв'}</button>
         </>}
         <button onClick={onAgain} style={{ border: 'none', background: 'transparent', color: '#888', cursor: 'pointer', fontSize: 13 }}>
-          К началу демо
+          На главную страницу
         </button>
       </div>
     </div>
