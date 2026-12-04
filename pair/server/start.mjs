@@ -8,6 +8,7 @@ if (existsSync(envFile)) process.loadEnvFile(envFile)
 const { createServer } = await import('./server.mjs')
 const { createStunServer } = await import('./stun.mjs')
 const { feedbackMailer } = await import('./mailer.mjs')
+const { linksStore } = await import('./links.mjs')
 
 function iceServers() {
   const raw = process.env.ICE_SERVERS
@@ -26,7 +27,7 @@ function iceServers() {
 }
 
 const ice = iceServers()
-const server = createServer({ iceServers: ice, feedback: feedbackMailer() })
+const server = createServer({ iceServers: ice, feedback: feedbackMailer(), links: await linksStore() })
 await server.listen()
 console.log(`ice servers: ${ice.flatMap((s) => [].concat(s.urls)).join(', ') || 'none'}`)
 

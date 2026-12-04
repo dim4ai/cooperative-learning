@@ -78,7 +78,20 @@ export function cleanFeedback(msg, ua = '') {
   return { kind, text, contact: line(msg.contact, FEEDBACK.maxContact), where: line(msg.where, FEEDBACK.maxWhere), ua: line(ua, FEEDBACK.maxWhere) }
 }
 
-export function createServer({ log = console.log, iceServers = [], feedback = null } = {}) {
+/** How a browser-to-browser link went, as the browser tells it: kept for the numbers, nothing personal in it */
+const CANDIDATE_TYPES = new Set(['host', 'srflx', 'prflx', 'relay'])
+export const LINK_REPORTS_PER_SOCKET = 50
+export function cleanLinkReport(msg) {
+  if (typeof msg.ok !== 'boolean') return null
+  const int = (v, max) => (Number.isInteger(v) && v >= 0 && v <= max ? v : null)
+  const attempts = int(msg.attempts, 100)
+  const ms = int(msg.ms, 3_600_000)
+  if (attempts === null || ms === null) return null
+  const type = (v) => (CANDIDATE_TYPES.has(v) ? v : null)
+  return { ok: msg.ok, again: msg.again === true, attempts, ms, cam: msg.cam === true, localType: type(msg.localType), remoteType: type(msg.remoteType) }
+}
+
+export function createServer({ log = console.log, iceServers = [], feedback = null, links = null } = {}) {
   /** @type {Map<string, {peers: Map<string, any>, created: number}>} */
   const rooms = new Map()
   /** @type {Map<string, number>} */
@@ -216,6 +229,19 @@ export function createServer({ log = console.log, iceServers = [], feedback = nu
       }
 
       if (msg.t === 'leave') return leave(ws)
+
+      // how a link to the other side went: connected (after how many tries) or given up
+      if (msg.t === 'link') {
+        if (!ws.room || (ws.linkReports = (ws.linkReports ?? 0) + 1) > LINK_REPORTS_PER_SOCKET) return
+        const report = cleanLinkReport(msg)
+        if (!report) return
+        report.ua = ws.ua.slice(0, 300)
+        if (!links) return log(`link ${report.ok ? 'ok' : 'FAILED'} after ${report.attempts} attempt(s), ${report.ms} ms${report.again ? ' (again)' : ''}`)
+        Promise.resolve()
+          .then(() => links(report))
+          .catch((e) => log(`link report not saved: ${e?.message ?? e}`))
+        return
+      }
 
       // a part of a picture for the next letter: { t, n: which picture, data: base64 }
       if (msg.t === 'feedback-pic') {

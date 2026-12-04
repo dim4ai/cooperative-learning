@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { WebSocket } from 'ws'
-import { createServer, LIMITS, FEEDBACK, roomFromKey } from './server.mjs'
+import { createServer, LIMITS, FEEDBACK, roomFromKey, cleanLinkReport, LINK_REPORTS_PER_SOCKET } from './server.mjs'
 import { feedbackMailer } from './mailer.mjs'
 
 async function withServer(fn, opts = {}) {
@@ -66,6 +66,25 @@ test('two peers meet and relay signals', async () => {
     assert.equal(left.id, jb.id)
     a.close()
   })
+})
+
+test('link reports: only from a joined socket, checked, a limited number', async () => {
+  const got = []
+  await withServer(async (url) => {
+    const a = await connect(url)
+    a.sendJson({ t: 'link', ok: true, attempts: 1, ms: 900 }) // not in a room yet: dropped
+    a.sendJson({ t: 'join', room: 'abcdef12' })
+    await a.next('joined')
+    a.sendJson({ t: 'link', ok: true, again: true, attempts: 3, ms: 31000, localType: 'srflx', remoteType: 'evil', room: 'x' })
+    a.sendJson({ t: 'link', ok: 'yes', attempts: 1, ms: 1 }) // bad: dropped
+    for (let i = 0; i < LINK_REPORTS_PER_SOCKET + 5; i++) a.sendJson({ t: 'link', ok: false, attempts: 6, ms: 90000 })
+    a.sendJson({ t: 'join', room: 'abcdef12' }) // still open: reports don't close it
+    await a.next('error')
+    a.close()
+  }, { links: (r) => got.push(r) })
+  assert.deepEqual(got[0], { ok: true, again: true, attempts: 3, ms: 31000, cam: false, localType: 'srflx', remoteType: null, ua: '' })
+  assert.equal(got.length, LINK_REPORTS_PER_SOCKET - 1)
+  assert.equal(cleanLinkReport({ ok: true, attempts: -1, ms: 0 }), null)
 })
 
 test('room is capped', async () => {

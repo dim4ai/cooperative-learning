@@ -5,7 +5,10 @@
 import { Signaling, type PeerInfo } from './signaling'
 import { JsonChannel } from './channel'
 
-const CONNECT_TIMEOUT_MS = 15000
+/** A try to connect (or to come back after a drop) is given this long; then the next one, up to MAX_ATTEMPTS.
+ *  All of them gone (about a minute and a half): the link is failed, the user is told so */
+const ATTEMPT_MS = 15000
+const MAX_ATTEMPTS = 6
 
 export type LinkState = 'connecting' | 'connected' | 'failed'
 
@@ -23,7 +26,11 @@ class PeerLink {
   private makingOffer = false
   private ignoreOffer = false
   private timer: number
-  private restarted = false
+  /** the tries of this episode: the first connection, or coming back after a drop */
+  private attempts = 1
+  private since = Date.now()
+  private again = false
+  private reported = false
   /** set once a remote description has been applied; until then only the initiator may offer */
   private negotiated = false
 
@@ -76,24 +83,65 @@ class PeerLink {
       if (s === 'connected') {
         clearTimeout(this.timer)
         on.state(peer, 'connected')
-      } else if (s === 'failed') {
-        if (!this.restarted) {
-          this.restarted = true
-          pc.restartIce()
-          this.armTimeout()
-        } else on.state(peer, 'failed')
-      } else if (s === 'disconnected' || s === 'connecting') on.state(peer, 'connecting')
+        this.report(true)
+      } else if (s === 'failed') this.retry()
+      else if (s === 'disconnected' || s === 'connecting') {
+        // dropped (a new address, a lost network): a new episode; the browser may come back by itself, else the timer tries again
+        if (this.reported) this.episode()
+        on.state(peer, 'connecting')
+        this.armTimeout()
+      }
     }
     on.state(peer, 'connecting')
     this.timer = 0
     this.armTimeout()
   }
 
+  private episode() {
+    this.attempts = 1
+    this.since = Date.now()
+    this.again = true
+    this.reported = false
+  }
+
   private armTimeout() {
     clearTimeout(this.timer)
     this.timer = window.setTimeout(() => {
-      if (this.pc.connectionState !== 'connected') this.on.state(this.peer, 'failed')
-    }, CONNECT_TIMEOUT_MS)
+      if (this.pc.connectionState !== 'connected') this.retry()
+    }, ATTEMPT_MS)
+  }
+
+  /** One more try: new ICE candidates through the signaling server (a few KB); after the last one, failed */
+  private retry() {
+    if (this.reported) return
+    if (this.attempts >= MAX_ATTEMPTS) {
+      clearTimeout(this.timer)
+      this.on.state(this.peer, 'failed')
+      this.report(false)
+      return
+    }
+    this.attempts++
+    this.pc.restartIce()
+    this.armTimeout()
+  }
+
+  /** How it went, once per episode: into the server's numbers (how many connect, after how many tries) */
+  private async report(ok: boolean) {
+    if (this.reported) return
+    this.reported = true
+    const msg = { ok, again: this.again, attempts: this.attempts, ms: Date.now() - this.since, cam: this.peer.role === 'cam' } as Record<string, unknown>
+    if (ok) {
+      // which way it went: host (one network), srflx (through the routers), relay
+      try {
+        const stats = await this.pc.getStats()
+        let pair: any
+        stats.forEach((r: any) => { if (r.type === 'transport' && r.selectedCandidatePairId) pair = stats.get(r.selectedCandidatePairId) })
+        if (!pair) stats.forEach((r: any) => { if (r.type === 'candidate-pair' && r.nominated && r.state === 'succeeded') pair = r })
+        msg.localType = pair && stats.get(pair.localCandidateId)?.candidateType
+        msg.remoteType = pair && stats.get(pair.remoteCandidateId)?.candidateType
+      } catch { /* the numbers without the way */ }
+    }
+    this.sig.report(msg)
   }
 
   private inbox: Promise<void> = Promise.resolve()

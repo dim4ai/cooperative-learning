@@ -62,6 +62,11 @@ export class Signaling {
     if (this.ws?.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify({ t: 'signal', to, data }))
   }
 
+  /** how a link to the other side went: only counted on the server */
+  report(data: Record<string, unknown>) {
+    if (this.ws?.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify({ t: 'link', ...data }))
+  }
+
   close() {
     this.stopped = true
     this.ws?.close()
