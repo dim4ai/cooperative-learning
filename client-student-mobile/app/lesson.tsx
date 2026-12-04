@@ -25,6 +25,7 @@ interface LivekitInfo {
   url: string;
   token: string;
   room: string;
+  boardKey: string;
 }
 
 interface PollData {
@@ -238,6 +239,7 @@ export default function LessonScreen() {
             <BoardView
               myName={name ?? ''}
               room={livekit.room}
+              boardKey={livekit.boardKey}
               lessonId={code ?? ''}
               readOnly={boardReadOnly}
             />

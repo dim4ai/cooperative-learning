@@ -5,15 +5,17 @@ import { STUDENT_WEB_URL } from '../config';
 interface Props {
   myName: string;
   room: string;
+  boardKey: string;
   lessonId: string;
   readOnly?: boolean;
 }
 
-export function BoardView({ myName, room, lessonId, readOnly }: Props) {
+export function BoardView({ myName, room, boardKey, lessonId, readOnly }: Props) {
   const url =
     `${STUDENT_WEB_URL}/?boardonly=1` +
     `&name=${encodeURIComponent(myName)}` +
     `&room=${encodeURIComponent(room)}` +
+    `&key=${encodeURIComponent(boardKey)}` +
     `&lessonId=${encodeURIComponent(lessonId)}` +
     (readOnly ? '&readonly=1' : '');
 

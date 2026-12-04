@@ -203,7 +203,7 @@ const CODE_CHARS = 'abcdefghjkmnpqrstuvwxyz23456789'; // no 0/o/1/i/l, less erro
 
 function generateLessonCode(): string {
   let code = '';
-  for (let i = 0; i < 10; i++) code += CODE_CHARS[Math.floor(Math.random() * CODE_CHARS.length)];
+  for (let i = 0; i < 10; i++) code += CODE_CHARS[randomInt(CODE_CHARS.length)]; // the code is the only key to the lesson: crypto, not Math.random
   return code;
 }
 

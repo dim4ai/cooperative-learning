@@ -396,7 +396,8 @@ const io = new Server(httpServer, {
   maxHttpBufferSize: 5e6, // a task's starting board may carry pictures (block:add)
 });
 
-type Role = 'teacher' | 'student' | 'board';
+const ROLES = ['teacher', 'student', 'board'] as const;
+type Role = typeof ROLES[number];
 type Stage = 'waiting' | 'group' | 'individual' | 'pairs' | 'fours';
 const STAGES: readonly Stage[] = ['waiting', 'group', 'individual', 'pairs', 'fours'];
 
@@ -410,6 +411,7 @@ interface Participant {
   newcomer?: boolean; // not let into the class yet: seen and heard by the teacher only
   teacherName?: string; // a student's name for the teacher; never sent to classmates
   quiet?: boolean; // a teacher in a group's room unseen and unheard: listens and watches the board only
+  boardKey?: string; // a secret for this student's board-only connection (mobile app), given with each room
 }
 
 // Seating
@@ -827,9 +829,12 @@ function applySeatPlan(lesson: LessonRuntime, capacity: unknown, plan: unknown) 
   for (const p of lesson.participants.values()) if (p.role === 'student') seatByPlan(lesson, p);
 }
 
+const MAX_TEACHER_NAME = 60;
+
 /** Students are told apart by uuid; one more "Кот" in the lesson becomes "Кот 2" */
 function uniqueName(lesson: LessonRuntime, name: string, uuid: string | null): string {
-  const taken = new Set([...lesson.participants.values()].filter(p => p.role === 'student' && (!uuid || p.uuid !== uuid)).map(p => p.name));
+  // anyone's name counts, the teacher's too: it is the LiveKit identity, and LiveKit drops the earlier one of two
+  const taken = new Set([...lesson.participants.values()].filter(p => p.role !== 'student' || !uuid || p.uuid !== uuid).map(p => p.name));
   let unique = name;
   for (let n = 2; taken.has(unique); n++) unique = `${name} ${n}`;
   return unique;
@@ -1497,6 +1502,18 @@ type BoardObject = Record<string, unknown> & { uid: string; type: string };
 const BOARD_MAX_OBJECTS = 3000;
 const BOARD_MAX_OP_BYTES = 256 * 1024;
 const BOARD_MAX_PICTURE_BYTES = 400_000; // a picture the teacher put on the board (client-teacher BoardPictures.tsx)
+// what the drawing on all of a lesson's boards may weigh: 3000 objects of 256 KB would be 768 MB on one board
+const BOARD_MAX_BYTES = 8_000_000;
+const LESSON_BOARDS_MAX_BYTES = 48_000_000;
+const boardBytes = new WeakMap<Map<string, BoardObject>, number>();
+const lessonBoardBytes = new WeakMap<LessonRuntime, number>();
+const objBytes = (o: BoardObject | undefined) => o ? JSON.stringify(o).length : 0;
+function addBoardBytes(lesson: LessonRuntime, board: Map<string, BoardObject>, delta: number) {
+  // a block's starting board isn't counted: erasing it mustn't make room below zero
+  const before = boardBytes.get(board) ?? 0, after = Math.max(0, before + delta);
+  boardBytes.set(board, after);
+  lessonBoardBytes.set(lesson, Math.max(0, (lessonBoardBytes.get(lesson) ?? 0) + after - before));
+}
 const PICTURE_SRC = /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+=*$/;
 
 /** Nothing on a board may make the browsers showing it fetch anything: a picture comes inside the object */
@@ -1504,11 +1521,21 @@ function boardObjectAllowed(o: BoardObject, isTeacher: boolean): boolean {
   const size = JSON.stringify(o).length;
   const picture = o.type.toLowerCase() === 'image';
   if (size > (picture ? BOARD_MAX_PICTURE_BYTES : BOARD_MAX_OP_BYTES)) return false;
-  if (picture) return isTeacher && typeof o.src === 'string' && PICTURE_SRC.test(o.src);
-  if ('src' in o) return false;
-  // a pattern fill or stroke would load its source
-  for (const v of [o.fill, o.stroke]) if (v && typeof v === 'object') return false;
-  return true;
+  if (picture && !(isTeacher && typeof o.src === 'string' && PICTURE_SRC.test(o.src))) return false;
+  // nor anything inside it: a group's objects or a clipPath are loaded the same way as the object itself
+  return fetchesNothing(o, !picture, 0);
+}
+
+/** No src (but the checked picture's own), no pattern fill or stroke, at any depth */
+function fetchesNothing(v: unknown, checkSrc: boolean, depth: number): boolean {
+  if (!v || typeof v !== 'object') return true;
+  if (depth > 12) return false;
+  if (Array.isArray(v)) return v.every(x => fetchesNothing(x, true, depth + 1));
+  const o = v as Record<string, unknown>;
+  if (checkSrc && 'src' in o) return false;
+  if ('source' in o) return false; // a pattern given on its own
+  for (const k of ['fill', 'stroke']) if (o[k] && typeof o[k] === 'object') return false;
+  return Object.entries(o).every(([k, x]) => (k === 'src' && !checkSrc) || fetchesNothing(x, true, depth + 1));
 }
 
 /** Each slide or sheet (or block without any) keeps its own drawing, per room */
@@ -1566,13 +1593,22 @@ function applyBoardOp(lesson: LessonRuntime, room: string, raw: unknown, author:
     if (!prev && board.size >= BOARD_MAX_OBJECTS) return;
     // the author is whoever created the object, as the server saw it
     const obj = { ...op.obj, author: (prev?.author as string | undefined) ?? author };
+    const delta = objBytes(obj) - objBytes(prev);
+    if (delta > 0 && ((boardBytes.get(board) ?? 0) + delta > BOARD_MAX_BYTES
+      || (lessonBoardBytes.get(lesson) ?? 0) + delta > LESSON_BOARDS_MAX_BYTES)) return;
+    addBoardBytes(lesson, board, delta);
     board.set(obj.uid, obj);
     out = { t: op.t, obj };
   } else if (op.t === 'del') {
-    if (typeof op.uid !== 'string' || !board.delete(op.uid)) return;
+    if (typeof op.uid !== 'string') return;
+    const gone = board.get(op.uid);
+    if (!gone) return;
+    addBoardBytes(lesson, board, -objBytes(gone));
+    board.delete(op.uid);
     out = { t: 'del', uid: op.uid };
   } else if (op.t === 'clear') {
     if (!isTeacher) return;
+    addBoardBytes(lesson, board, -(boardBytes.get(board) ?? 0));
     board.clear();
     out = { t: 'clear' };
   } else return;
@@ -1647,7 +1683,8 @@ async function sendToRoom(code: string, lesson: LessonRuntime, socketId: string,
   if (!socket) return;
   if (!participant) return;
   const token = quiet ? await makeQuietToken(participant.name, room) : await makeLivekitToken(participant.name, room, canVideo(lesson, participant.role));
-  socket.emit('livekit', { url: LIVEKIT_WS_URL, token, room, quiet });
+  participant.boardKey ??= crypto.randomBytes(18).toString('base64url');
+  socket.emit('livekit', { url: LIVEKIT_WS_URL, token, room, quiet, boardKey: participant.boardKey });
   participant.livekitRoom = room;
   participant.quiet = quiet || undefined;
   noteRoom(lesson, participant);
@@ -1808,7 +1845,35 @@ function sweepAttempts(store: Map<string, AttemptEntry>) {
   }
 }
 
+// How fast one connection may send: drawing is the busiest (a stroke is tens of events a second),
+// a task with pictures the biggest (block:add, up to maxHttpBufferSize). Beyond that events are dropped,
+// and a connection that keeps flooding is cut off: one client mustn't wear out the server for every lesson
+const EVENTS_PER_S = 100, EVENTS_BURST = 600;
+const BYTES_PER_S = 3_000_000, BYTES_BURST = 15_000_000;
+const DROPS_BEFORE_CUT = 3000;
+function limitRate(socket: import('socket.io').Socket) {
+  let events = EVENTS_BURST, bytes = BYTES_BURST, at = Date.now(), dropped = 0;
+  socket.use((packet, next) => {
+    const now = Date.now(), dt = (now - at) / 1000;
+    at = now;
+    events = Math.min(EVENTS_BURST, events + dt * EVENTS_PER_S);
+    bytes = Math.min(BYTES_BURST, bytes + dt * BYTES_PER_S);
+    let size = 0;
+    try { size = JSON.stringify(packet.slice(1)).length; } catch { size = BYTES_BURST; }
+    if (events < 1 || bytes < size) {
+      if (++dropped === DROPS_BEFORE_CUT) {
+        console.log(`! rate: ${clientIp(socket)} cut off after ${dropped} dropped events`);
+        socket.disconnect(true);
+      }
+      return;
+    }
+    events -= 1; bytes -= size; dropped = 0;
+    next();
+  });
+}
+
 io.on('connection', async (socket) => {
+  limitRate(socket);
   const { name, role, lessonId, uuid: rawUuid, token, avatar: rawAvatar, teacherName: rawTeacherName, look: rawLook } = socket.handshake.auth as { name: string; role: Role; lessonId?: string; boardRoom?: string; uuid?: unknown; teacherName?: unknown; token?: string; avatar?: unknown; look?: unknown };
   // only an id from the built-in set travels — never a picture; clients ignore ids they don't know
   const avatar = typeof rawAvatar === 'string' && /^[a-z]{1,20}$/.test(rawAvatar) ? rawAvatar : null;
@@ -1816,6 +1881,13 @@ io.on('connection', async (socket) => {
   // What the teacher calls this student. Goes to the teacher only: classmates see `name`, the nick
   const teacherName = role === 'student' && typeof rawTeacherName === 'string' ? rawTeacherName.trim().slice(0, 60) : '';
   const ip = clientIp(socket);
+
+  // Only the known roles: any other one would be neither a student (no limits, no quarantine) nor a teacher
+  if (!ROLES.includes(role) || typeof name !== 'string' || !name.trim()) {
+    socket.emit('lessonError', { error: 'bad request' });
+    socket.disconnect(true);
+    return;
+  }
 
   if (isLockedOut(codeAttempts, ip)) {
     socket.emit('lessonError', { error: 'too many attempts' });
@@ -1927,9 +1999,11 @@ io.on('connection', async (socket) => {
   // to server-side (set by sendToRoom), otherwise anyone who knows the lesson code could request
   // any other group's room name and read/draw on it while staying invisible (no participants entry).
   if (role === 'board') {
-    const requestedRoom = (socket.handshake.auth as { boardRoom?: string }).boardRoom ?? '';
+    const { boardRoom: requestedRoom = '', boardKey } = socket.handshake.auth as { boardRoom?: string; boardKey?: unknown };
+    // names and room names are seen by everyone; the key only the student got with their room
     const owner = Array.from(lesson.participants.values())
-      .find(p => p.role === 'student' && p.name === name && p.livekitRoom === requestedRoom);
+      .find(p => p.role === 'student' && p.name === name && p.livekitRoom === requestedRoom
+        && typeof boardKey === 'string' && !!p.boardKey && boardKey === p.boardKey);
     if (!owner) {
       socket.emit('lessonError', { error: 'not your board' });
       socket.disconnect(true);
@@ -2192,16 +2266,6 @@ io.on('connection', async (socket) => {
       if (role === 'teacher') clearMarks(lesson);
     });
 
-    socket.on('sharedTextUpdate', ({ room, text }: { room: string; text: string }) => {
-      if (role !== 'student') return;
-      lesson.sharedTexts.set(room, text);
-      for (const [id, p] of lesson.participants) {
-        if (p.livekitRoom === room && id !== socket.id) {
-          io.sockets.sockets.get(id)?.emit('sharedText', { room, text });
-        }
-      }
-    });
-
     socket.on('boardSync', () => {
       const room = lesson.participants.get(socket.id)?.livekitRoom;
       if (room) socket.emit('boardState', boardState(lesson, room));
@@ -2301,7 +2365,8 @@ io.on('connection', async (socket) => {
       noteTalk(lesson, p.name, ms);
     });
 
-    socket.on('callTeacher', ({ room }: { room: string }) => {
+    socket.on('callTeacher', ({ room }: { room?: unknown } = {}) => {
+      if (role !== 'student' || room !== lesson.participants.get(socket.id)?.livekitRoom) return;
       for (const [id, p] of lesson.participants) {
         if (p.role === 'teacher') {
           io.sockets.sockets.get(id)?.emit('callTeacher', { room, calling: true });
@@ -2309,7 +2374,8 @@ io.on('connection', async (socket) => {
       }
     });
 
-    socket.on('dismissCall', ({ room }: { room: string }) => {
+    socket.on('dismissCall', ({ room }: { room?: unknown } = {}) => {
+      if (role !== 'student' || room !== lesson.participants.get(socket.id)?.livekitRoom) return;
       for (const [id, p] of lesson.participants) {
         if (p.role === 'teacher') {
           io.sockets.sockets.get(id)?.emit('callTeacher', { room, calling: false });
@@ -2369,7 +2435,7 @@ io.on('connection', async (socket) => {
   }
 
   // a nick fits on a seat tile; the client is told if it was cut
-  const effectiveName = role === 'student' ? uniqueName(lesson, String(name).slice(0, MAX_NICK), uuid) : name;
+  const effectiveName = role === 'student' ? uniqueName(lesson, name.trim().slice(0, MAX_NICK), uuid) : name.trim().slice(0, MAX_TEACHER_NAME);
   if (effectiveName !== name) socket.emit('myName', effectiveName);
   await finishJoin(effectiveName);
 });
