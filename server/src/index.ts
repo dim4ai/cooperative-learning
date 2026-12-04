@@ -2253,6 +2253,9 @@ io.on('connection', async (socket) => {
 
     socket.on('joinPair', async ({ room, quiet }: { room: string; quiet?: boolean }) => {
       if (role !== 'teacher') return;
+      // Only a room of this lesson where its students are now: a name from the client must not open someone else's lesson
+      if (typeof room !== 'string' || !room.startsWith(`${code}:`)
+        || ![...lesson.participants.values()].some(p => p.role === 'student' && p.livekitRoom === room)) return;
       // quietly: the group neither sees nor hears the teacher, a call for help stays on
       if (quiet) { await sendToRoom(code, lesson, socket.id, room, true); return; }
       await visitOpenly(room);
