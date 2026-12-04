@@ -1,6 +1,7 @@
 name: Deploy
 
 on:
+  workflow_dispatch: # rerun by hand, e.g. after a failed deploy fixed by a commit outside its paths
   push:
     branches: [main]
     # the landing page, the editor, the player and pair have their own deploys: changing them mustn't restart the server mid-lesson

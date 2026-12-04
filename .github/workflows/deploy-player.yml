@@ -1,6 +1,7 @@
 name: Deploy player
 
 on:
+  workflow_dispatch: # rerun by hand, e.g. after a failed deploy fixed by a commit outside its paths
   push:
     branches: [main]
     paths:
