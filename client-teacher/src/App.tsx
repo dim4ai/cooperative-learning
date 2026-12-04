@@ -32,6 +32,7 @@ import { adoptTeacherProfile } from './teacherProfile';
 import { LocalMediaSync, loadMediaPrefs, saveMediaPrefs, captureOptions } from './mediaCheck';
 import type { MediaPrefs } from './mediaCheck';
 import { playStageBeep } from './beep';
+import { PAUSED } from './paused';
 
 interface LivekitInfo {
   url: string;
@@ -404,11 +405,11 @@ function LoginForm({ onLogin, onDemo }: { onLogin: (teacher: Teacher, token: str
         style={formInputStyle}
       />
       {error && <div style={{ color: '#e74c3c', fontSize: 13 }}>{error}</div>}
-      <button onClick={submit} disabled={loading || !email.trim() || !password} style={formButtonStyle}>
+      <button onClick={submit} disabled={PAUSED || loading || !email.trim() || !password} style={{ ...formButtonStyle, ...(PAUSED ? { opacity: 0.5, cursor: 'default' } : {}) }}>
         {loading ? 'Вход…' : 'Войти'}
       </button>
-      <button data-testid="forgot-open" onClick={() => setForgot(true)} style={{
-        border: 'none', background: 'transparent', color: '#4a90e2', cursor: 'pointer', fontSize: 14, padding: 0,
+      <button data-testid="forgot-open" onClick={() => setForgot(true)} disabled={PAUSED} style={{
+        border: 'none', background: 'transparent', color: '#4a90e2', cursor: PAUSED ? 'default' : 'pointer', fontSize: 14, padding: 0, opacity: PAUSED ? 0.5 : 1,
       }}>Забыли пароль?</button>
       <button data-testid="demo-open" onClick={onDemo} style={{ ...formButtonStyle, background: 'transparent', color: '#4a90e2', border: '1px solid #4a90e2' }}>
         Забронировать урок без регистрации

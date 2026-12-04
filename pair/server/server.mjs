@@ -75,7 +75,7 @@ export function cleanFeedback(msg, ua = '') {
   if (text.length < 3) return { error: 'empty' }
   // one line each: these end up in the letter's body, never in its headers
   const line = (v, max) => str(v, max).replace(/[\x00-\x1f\x7f]+/g, ' ')
-  return { kind, text, contact: line(msg.contact, FEEDBACK.maxContact), where: line(msg.where, FEEDBACK.maxWhere), ua: line(ua, FEEDBACK.maxWhere) }
+  return { kind, text, contact: '' /* no return address is taken */, where: line(msg.where, FEEDBACK.maxWhere), ua: line(ua, FEEDBACK.maxWhere) }
 }
 
 /** How a browser-to-browser link went, as the browser tells it: kept for the numbers, nothing personal in it */
@@ -193,7 +193,8 @@ export function createServer({ log = console.log, iceServers = [], feedback = nu
         if (ws.room) return send(ws, { t: 'error', error: 'already joined' })
         if (typeof msg.room !== 'string' || !ROOM_RE.test(msg.room)) return send(ws, { t: 'error', error: 'bad room' })
         const role = ROLES.has(msg.role) ? msg.role : 'main'
-        const name = typeof msg.name === 'string' ? msg.name.slice(0, 40) : ''
+        // no names here: people tell theirs to each other straight; a phone camera gives only the tag that ties it to its owner
+        const name = role === 'cam' && typeof msg.name === 'string' && /^[a-z0-9]{1,16}$/.test(msg.name) ? msg.name : ''
         let teacher = false
         if (msg.key !== undefined) {
           if (typeof msg.key !== 'string' || !KEY_RE.test(msg.key) || roomFromKey(msg.key) !== msg.room)

@@ -365,6 +365,7 @@ export async function cleanupDemoLogs(): Promise<void> {
   await pool.query(`DELETE FROM demo_ip_stats WHERE day < current_date - 30`);
   await pool.query(`UPDATE demo_lessons SET ip_hash = NULL WHERE ended_at < now() - interval '30 days'`);
   await pool.query(`DELETE FROM demo_bookings WHERE starts_at < now() - interval '30 days'`);
+  await pool.query(`UPDATE demo_feedback SET email = '' WHERE email <> '' AND created_at < now() - interval '1 year'`); // privacy.html promises it
 }
 
 // ---------- teacher's journal ----------

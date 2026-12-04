@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { DEMO_MODES, ModeButton, columnStyle, mainButton, screenStyle, type DemoStart, type VideoMode } from './MediaSetup';
 import { MediaCheck, saveMediaPrefs, type MediaPrefs } from './mediaCheck';
+import { PAUSED } from './paused';
 
 const API = import.meta.env.VITE_API_URL;
 const TOKEN_KEY = 'demoBooking'; // a booking has no account: this token is the only way back to it
@@ -115,7 +116,7 @@ function Picker({ onBooked, onBack }: { onBooked: (token: string, b: Booking) =>
               style={chip(chosen === s.startsAt, isFree(s))}>{timeText(s.startsAt)}</button>
           ))}
         </div>
-        <button data-testid="booking-submit" onClick={book} disabled={chosen === null || sending} style={{ ...mainButton, opacity: chosen === null || sending ? 0.5 : 1 }}>
+        <button data-testid="booking-submit" onClick={book} disabled={PAUSED || chosen === null || sending} style={{ ...mainButton, opacity: PAUSED || chosen === null || sending ? 0.5 : 1 }}>
           {sending ? 'Бронируем…' : 'Забронировать'}
         </button>
         {error && <div data-testid="booking-error" style={{ color: '#e74c3c', fontSize: 13, textAlign: 'center' }}>{error}</div>}

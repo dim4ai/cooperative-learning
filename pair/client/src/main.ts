@@ -1085,7 +1085,7 @@ async function lesson(entry: Entry, name: string) {
   const isMyCam = (peer: PeerInfo) => peer.role === 'cam' && camOwner(peer.name).tag === camTag
   let closePhoneDialog: (() => void) | null = null
   phoneBtn.addEventListener('click', () => {
-    const link = camLink(room, `${camTag}:${name || (teacher ? 'Учитель' : 'Ученик')}`.slice(0, 40))
+    const link = camLink(room, camTag)
     const overlay = el('div', { class: 'modal', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Подключить смартфон' })
     overlay.innerHTML = `<div class="modal-card phone-pick">
         <div class="modal-head"><b>Подключить смартфон</b></div>
@@ -1385,13 +1385,26 @@ async function lesson(entry: Entry, name: string) {
   }
   board.onViewport()
 
+  // Names never go through the server: each side tells its own straight over the board's channel ('hello'),
+  // with the tag of its phone camera, so a notebook can be labelled by its owner too
+  const heardNames = new Map<string, string>() // peer id → name
+  const camOwners = new Map<string, string>() // phone tag → its owner's name
   const peerName = (peer: PeerInfo) => {
-    if (peer.role !== 'cam') return peer.name || (peer.teacher ? 'Учитель' : 'Ученик')
+    if (peer.role !== 'cam') return heardNames.get(peer.id) || (peer.teacher ? 'Учитель' : 'Ученик')
     if (isMyCam(peer)) return 'Ваша тетрадь'
-    const owner = camOwner(peer.name).name
+    const owner = camOwners.get(camOwner(peer.name).tag)
     return owner ? `Тетрадь: ${owner}` : 'Тетрадь'
   }
-  const peers = new Peers(room, name, key, local, {
+  const relabel = () => {
+    for (const { peer } of states.values()) {
+      const cap = videos.querySelector(`[data-key="${CSS.escape(peer.id)}"] figcaption`)
+      if (cap) cap.textContent = peerName(peer)
+      const c = cursorAt.get(peer.id)
+      if (c) c.el.querySelector('span')!.textContent = peerName(peer)
+    }
+    refreshStatus()
+  }
+  const peers = new Peers(room, '', key, local, {
     waiting: () => refreshStatus(),
     full: () => showStatus('В этом занятии уже двое. Попросите новую ссылку.'),
     badKey: () => showStatus('Ссылка учителя повреждена. Скопируйте её заново целиком.'),
@@ -1434,6 +1447,7 @@ async function lesson(entry: Entry, name: string) {
     },
     channelOpen: (peer, ch) => {
       if (peer.role === 'cam') return
+      ch.send({ op: 'hello', name, camTag })
       ch.send(board.snapshot())
       if (fixes.has(camTag)) ch.send({ op: 'camfix', tag: camTag, fix: fixes.get(camTag) })
       if (teacher && boardLocked) ch.send({ op: 'lock', on: true })
@@ -1482,12 +1496,20 @@ async function lesson(entry: Entry, name: string) {
         case 'lock':
           if (peer.teacher && !teacher && msg.on !== board.readOnly) lockedByTeacher(!!msg.on)
           return
+        case 'hello': {
+          const said = typeof msg.name === 'string' ? msg.name.trim().slice(0, 40) : ''
+          if (said) heardNames.set(peer.id, said)
+          else heardNames.delete(peer.id)
+          if (typeof msg.camTag === 'string' && msg.camTag !== camTag && said) camOwners.set(msg.camTag.slice(0, 16), said)
+          return relabel()
+        }
       }
       // the teacher's sheet wins when two boards meet
       if (msg.op === 'sync' && teacher && !peer.teacher) delete msg.sheet
       board.apply(msg)
     },
     gone: (peer) => {
+      heardNames.delete(peer.id)
       states.delete(peer.id)
       remote.delete(peer.id)
       recorder.removeVoice(peer.id)

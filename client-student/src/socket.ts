@@ -1,3 +1,4 @@
+import { PAUSED } from './paused';
 import { io } from 'socket.io-client';
 import { loadAvatar } from './avatars';
 import { profileAvatar, profileNames, profileUuid } from './profiles';
@@ -46,6 +47,9 @@ export const socket = io(import.meta.env.VITE_API_URL, {
   auth,
   autoConnect: false,
 });
+
+// paused (paused.tsx): it never connects
+if (PAUSED) socket.connect = () => socket;
 
 // Someone in the lesson already goes by this nick
 socket.on('myName', (name: string) => { myName = name; });

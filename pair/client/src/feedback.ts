@@ -119,10 +119,7 @@ export function openFeedback(where: string) {
           <span class="muted">или вставьте снимок экрана: Ctrl+V. Проверьте, что на нём нет лишнего.</span>
           <input type="file" accept="image/*" multiple hidden>
         </div>
-        <label class="feedback-contact"><span>Почта для ответа <span class="muted">(необязательно)</span></span>
-          <input name="contact" type="email" maxlength="200" autocomplete="email" placeholder="name@example.ru">
-        </label>
-        <p class="muted">К письму приложим только название экрана, браузер и размер окна, и картинки, если вы их добавите. Код занятия и то, что на доске, не отправляем.</p>
+        <p class="muted">К письму приложим только название экрана, браузер и размер окна, и картинки, если вы их добавите. Код занятия и то, что на доске, не отправляем. Письмо придёт без обратного адреса, ответить мы не сможем.</p>
         <p class="feedback-state" role="status"></p>
       </div>
       <div class="modal-foot"><div class="grow"></div><button type="button" class="secondary" data-close>Закрыть</button><button type="submit" class="primary-sm">Отправить</button></div>
@@ -214,15 +211,14 @@ export function openFeedback(where: string) {
     submit.disabled = true
     state.className = 'feedback-state'
     state.textContent = 'Отправляем…'
-    const contact = form.querySelector<HTMLInputElement>('input[name=contact]')!.value
-    const error = await send({ kind: kind(), text: text.value, contact, where: `${where}; окно ${innerWidth}×${innerHeight}` }, pics.map((p) => p.blob))
+    const error = await send({ kind: kind(), text: text.value, contact: '', where: `${where}; окно ${innerWidth}×${innerHeight}` }, pics.map((p) => p.blob))
     if (error) {
       submit.disabled = false
       state.className = 'feedback-state error'
       state.textContent = error
       return
     }
-    form.querySelector('.feedback-body')!.innerHTML = `<p class="feedback-done">Спасибо! Письмо отправлено${contact.trim() ? ', ответим на вашу почту' : ''}.</p>`
+    form.querySelector('.feedback-body')!.innerHTML = `<p class="feedback-done">Спасибо! Письмо отправлено.</p>`
     submit.remove()
     form.querySelector<HTMLButtonElement>('[data-close]')!.focus()
   })

@@ -121,6 +121,15 @@ app.use((req, res, next) => {
   if (req.method === 'OPTIONS') { res.sendStatus(204); return; }
   next();
 });
+// Lessons with a class are paused for now (CLASS_LESSONS=on in .env brings them back): the server takes only letters
+// and shows the demo's free times; no login, no lessons, no bookings, no sockets — nothing about people comes in
+const CLASS_LESSONS_PAUSED = process.env.CLASS_LESSONS !== 'on';
+const OPEN_WHILE_PAUSED = new Set(['GET /demo/slots', 'POST /feedback', 'POST /demo/feedback']);
+if (CLASS_LESSONS_PAUSED) console.log('lessons with a class are paused (CLASS_LESSONS is not "on")');
+app.use((req, res, next) => {
+  if (!CLASS_LESSONS_PAUSED || OPEN_WHILE_PAUSED.has(`${req.method} ${req.path}`)) { next(); return; }
+  res.status(503).json({ error: 'paused' });
+});
 // The lesson structure (slides JSON) may be a few MB; everything else is small
 const smallJson = express.json();
 const materialJson = express.json({ limit: MAX_MATERIAL_JSON_BYTES });
@@ -1902,6 +1911,9 @@ function packetBytes(v: unknown, depth = 0): number {
   return n;
 }
 
+// paused (CLASS_LESSONS_PAUSED): no one connects
+io.use((_socket, next) => { next(CLASS_LESSONS_PAUSED ? new Error('paused') : undefined); });
+
 io.on('connection', async (socket) => {
   limitRate(socket);
   const { name, role, lessonId, uuid: rawUuid, token, avatar: rawAvatar, teacherName: rawTeacherName, look: rawLook } = socket.handshake.auth as { name: string; role: Role; lessonId?: string; boardRoom?: string; uuid?: unknown; teacherName?: unknown; token?: string; avatar?: unknown; look?: unknown };
@@ -2612,19 +2624,19 @@ app.delete('/demo/bookings/mine', (req, res) => {
 app.post('/demo/feedback', async (req, res) => {
   const code = verifyDemoToken(bearerToken(req));
   if (!code) { res.status(401).json({ error: 'unauthorized' }); return; }
-  const { rating: rawRating, comment, email } = req.body ?? {};
+  const { rating: rawRating, comment } = req.body ?? {};
   const text = (v: unknown, max: number) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
   const rating = Number.isInteger(rawRating) && rawRating >= 1 && rawRating <= 5 ? rawRating as number : null;
   // a mark, or some words, or both
   if (rawRating != null && rating === null) { res.status(400).json({ error: 'bad rating' }); return; }
   if (rating === null && !text(comment, 4000)) { res.status(400).json({ error: 'empty feedback' }); return; }
-  const saved = await saveDemoFeedback(code, rating, text(comment, 4000), text(email, 200)).then(() => true, () => false);
+  const saved = await saveDemoFeedback(code, rating, text(comment, 4000), '' /* no return address is taken */).then(() => true, () => false);
   if (!saved) { res.status(500).json({ error: 'failed to save feedback' }); return; }
   res.json({ ok: true });
   // a copy to our box, after the answer: the review is kept whatever the mail does
   if (canSendFeedback()) {
     const demo = demos.get(code);
-    sendDemoFeedback({ code, rating, comment: text(comment, 4000), email: text(email, 200) })
+    sendDemoFeedback({ code, rating, comment: text(comment, 4000), email: '' })
       .catch(e => console.error('demo feedback letter not sent:', (e as Error).message));
   }
 });

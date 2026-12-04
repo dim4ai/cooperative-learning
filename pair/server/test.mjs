@@ -54,7 +54,7 @@ test('two peers meet and relay signals', async () => {
 
     const pj = await a.next('peer-joined')
     assert.equal(pj.id, jb.id)
-    assert.equal(pj.name, 'Ученик')
+    assert.equal(pj.name, '') // names never pass the server: the browsers tell them to each other
 
     b.sendJson({ t: 'signal', to: ja.id, data: { sdp: 'x' } })
     const sig = await a.next('signal')
@@ -254,7 +254,8 @@ test('feedback goes to the mailer cleaned, a few letters an hour per address', a
       const ws = await connect(url)
       ws.sendJson({ t: 'feedback', kind: 'bug', text: '  Доска не грузится\r\nвторая строка ', contact: 'a@b.ru\nBcc: x@y.z', where: 'занятие, учитель' })
       assert.equal((await ws.next('feedback')).ok, true)
-      assert.deepEqual(letters[0], { kind: 'bug', text: 'Доска не грузится\nвторая строка', contact: 'a@b.ru Bcc: x@y.z', where: 'занятие, учитель', ua: '', pics: [] })
+      // the return address is never taken (it was the one thing in a letter that named the writer)
+      assert.deepEqual(letters[0], { kind: 'bug', text: 'Доска не грузится\nвторая строка', contact: '', where: 'занятие, учитель', ua: '', pics: [] })
 
       ws.sendJson({ t: 'feedback', kind: 'spam', text: 'hello' })
       assert.equal((await ws.next('feedback')).error, 'bad kind')

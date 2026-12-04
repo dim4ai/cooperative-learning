@@ -21,6 +21,7 @@ import { socket, myName, ownName, lessonId, isBoardOnly, myBoardRoom, refreshNic
 import { MediaCheck, LocalMediaSync, toggleStyle, loadMediaPrefs, saveMediaPrefs, captureOptions, monitorOptions } from './mediaCheck';
 import type { MediaPrefs } from './mediaCheck';
 import { playStageBeep } from './beep';
+import { PAUSED } from './paused';
 
 /** How long this student talks, for the teacher's map: the loudness of our own microphone, measured here and
  *  summed; every few seconds the number of seconds is sent. Only the seconds leave the browser, never the sound */
@@ -213,10 +214,10 @@ function NameScreen({ onNext: next }: { onNext: (name: string) => void }) {
       )}
       <button
         onClick={() => name.trim() && onNext(name.trim())}
-        disabled={!name.trim()}
+        disabled={PAUSED || !name.trim()}
         style={{
           fontSize: 16, padding: '10px 24px', borderRadius: 6, border: 'none',
-          background: '#4a90e2', color: '#fff', cursor: 'pointer', width: 240,
+          background: '#4a90e2', color: '#fff', cursor: PAUSED ? 'default' : 'pointer', width: 240, opacity: PAUSED ? 0.5 : 1,
         }}
       >
         Далее
