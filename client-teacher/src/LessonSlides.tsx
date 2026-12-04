@@ -8,6 +8,7 @@ import { socket } from './socket';
 import { SlidePlayer, type Positions } from './slides/SlidePlayer';
 import { SLIDE_HEIGHT, SLIDE_WIDTH, type Scene } from './slides/model';
 import { SharedBoard } from './SharedBoard';
+import { PointerGlyph } from './slides/Board';
 import {
   readLesson, releaseLesson, lessonForServer, storedLessonFile, storeLessonFile, forgetLessonFile,
   NotALessonError, type LocalLesson, type LocalBlock,
@@ -355,7 +356,7 @@ export function ExplainBoard({ slides: teacherSlides, readOnly }: { slides: Teac
         <button onClick={() => goto(index - 1)} disabled={index === 0} style={navBtn} title="Предыдущий (←)">←</button>
         <span data-testid="slide-counter">{index + 1} / {slides.length}</span>
         <button onClick={() => goto(index + 1)} disabled={index >= slides.length - 1} style={navBtn} title="Следующий (→)">→</button>
-        {hiddenLeft > 0 && <span data-testid="slide-hidden" style={{ color: '#777', fontSize: 12, marginLeft: 6 }}>Скрыто от учеников: {hiddenLeft}. Откройте инструментом ☝</span>}
+        {hiddenLeft > 0 && <span data-testid="slide-hidden" style={{ color: '#777', fontSize: 12, marginLeft: 6 }}>Скрыто от учеников: {hiddenLeft}. Откройте инструментом <PointerGlyph /></span>}
       </div>
       <div style={{ flex: 1, minHeight: 0 }}>
         <SharedBoard readOnly={readOnly} underlay={width => (

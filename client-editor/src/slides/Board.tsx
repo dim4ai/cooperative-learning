@@ -61,9 +61,22 @@ const LineIcon = lineIcon(<path d="M5 19L19 5" />)
 const RectIcon = lineIcon(<rect x="4.5" y="5.5" width="15" height="13" rx="0.5" />)
 const SelectIcon = lineIcon(<path d="M20.5 20.5L3.5 3.5M3.5 13V3.5H13" />)
 const ArrowIcon = lineIcon(<path d="M2.5 12h19M15 5.5l6.5 6.5-6.5 6.5" />)
+// a hand pointing (drawn, not ☝: without a colour emoji font that one comes out as a tiny glyph)
+const POINTER_PATHS = <>
+  <path d="M10 9.5V4a2 2 0 0 0-4 0v10" />
+  <path d="M14 10V9a2 2 0 0 0-4 0v1" />
+  <path d="M18 11v-1a2 2 0 0 0-4 0" />
+  <path d="M18 11a2 2 0 1 1 4 0v3a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-6-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15" />
+</>
+const PointerIcon = lineIcon(POINTER_PATHS)
+/** The same hand inside a line of text: «Откройте инструментом …» */
+export const PointerGlyph = () => (
+  <svg width="1.1em" height="1.1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"
+    strokeLinecap="round" strokeLinejoin="round" aria-label="рука" role="img" style={{ verticalAlign: '-0.2em' }}>{POINTER_PATHS}</svg>
+)
 
 const TOOLS: { key: Tool; icon: ReactNode; title: string; teacherOnly?: boolean; onSlide?: boolean }[] = [
-  { key: 'slide', icon: '☝', title: 'Работа со слайдом: открыть скрытое, подвинуть объект', teacherOnly: true, onSlide: true },
+  { key: 'slide', icon: PointerIcon, title: 'Работа со слайдом: открыть скрытое, подвинуть объект', teacherOnly: true, onSlide: true },
   { key: 'select', icon: SelectIcon, title: 'Выбрать и двигать (Delete — удалить)' },
   { key: 'pen', icon: PencilIcon, title: 'Карандаш' },
   { key: 'marker', icon: '🖍', title: 'Маркер: полупрозрачный, для выделения', teacherOnly: true },
