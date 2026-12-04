@@ -107,7 +107,6 @@ function SoloConclusion({ onBook }: { onBook: () => void }) {
 export function DemoFinished({ end, onAgain }: { end: DemoEnd; onAgain: () => void }) {
   const [rating, setRating] = useState(0);
   const [comment, setComment] = useState('');
-  const [email, setEmail] = useState('');
   const [sending, setSending] = useState(false);
   const [sent, setSent] = useState(false);
   const [error, setError] = useState('');
@@ -121,7 +120,7 @@ export function DemoFinished({ end, onAgain }: { end: DemoEnd; onAgain: () => vo
       const res = await fetch(`${import.meta.env.VITE_API_URL}/demo/feedback`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${end.token}` },
-        body: JSON.stringify({ rating: rating || null, comment, email }),
+        body: JSON.stringify({ rating: rating || null, comment }),
       });
       if (res.ok) setSent(true);
       else setError('Не удалось отправить отзыв');
@@ -152,8 +151,7 @@ export function DemoFinished({ end, onAgain }: { end: DemoEnd; onAgain: () => vo
           </div>
           <textarea value={comment} onChange={e => setComment(e.target.value)} maxLength={4000} rows={4}
             placeholder="Что понравилось, чего не хватило, что мешало?" style={input} />
-          <input value={email} onChange={e => setEmail(e.target.value)} maxLength={200} autoCapitalize="none"
-            placeholder="Почта, если хотите получить ответ" style={input} />
+          <div style={{ color: '#888', fontSize: 12 }}>Отзыв придёт без обратного адреса.</div>
           {error && <div style={{ color: '#e74c3c', fontSize: 13 }}>{error}</div>}
           <button data-testid="demo-feedback-send" onClick={send} disabled={!ready || sending} style={{
             padding: '10px 0', borderRadius: 6, border: 'none', background: '#4a90e2', color: '#fff', fontSize: 15,

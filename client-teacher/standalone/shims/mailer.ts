@@ -24,7 +24,7 @@ export async function sendDemoFeedback(f: { code: string; rating: number | null;
   const res = await fetch(`${REAL_API}/feedback`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ app: 'teacher', kind: 'other', text, contact: f.email, where: location.href }),
+    body: JSON.stringify({ app: 'teacher', kind: 'other', text, contact: '', where: location.href }),
   });
   if (!res.ok) throw new Error(`feedback ${res.status}`);
 }
