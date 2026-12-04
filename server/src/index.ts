@@ -1669,6 +1669,8 @@ async function startBlock(code: string, lesson: LessonRuntime, blockId: string, 
     for (const key of [...lesson.boards.keys()]) if (ofBlock(key)) lesson.boards.delete(key);
     for (const key of [...lesson.roomPositions.keys()]) if (ofBlock(key)) lesson.roomPositions.delete(key); // the cards back where they were given
     for (const key of [...lesson.laidSheets.keys()]) if (ofBlock(key)) lesson.laidSheets.delete(key); // laid anew, as they are now
+    // the slides as given too: answers hidden again (so ☝ is taught again), ✋ objects back in place
+    for (const sl of block.slides) { lesson.slides.revealed.delete(sl.id); lesson.slides.positions.delete(sl.id); }
   }
   enterBlock(lesson, block, again);
   broadcastSlides(lesson);
@@ -2522,7 +2524,7 @@ io.on('connection', async (socket) => {
 
     // The solo demo's «Повторить этап»: the running block from the start, without the polls added in it.
     // A poll added there is repeated as the block it was added in
-    socket.on('demo:repeat', async () => {
+    socket.on('demo:repeat', async (ack?: unknown) => {
       if (role !== 'teacher' || !lesson.bots || !lesson.material || lesson.stage === 'waiting') return;
       const blocks = lesson.material.blocks;
       let at = blocks.findIndex(b => b.id === lesson.block);
@@ -2537,6 +2539,8 @@ io.on('connection', async (socket) => {
       lesson.bots.again(block.id, polls);
       if (polls) broadcastSlides(lesson, { material: true });
       await startBlock(code, lesson, block.id, true);
+      // the slides as given have gone out: now the teacher's hints may start over (else they see the old ones)
+      if (typeof ack === 'function') ack();
     });
 
     // A task the lesson file doesn't have: into the plan after the running one, and started at once if asked

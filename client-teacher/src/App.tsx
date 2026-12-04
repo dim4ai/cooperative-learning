@@ -1058,7 +1058,11 @@ export default function App() {
 
         <div style={{ marginTop: 'auto' }} />
         {demo?.solo && slides.state.block && state.stage !== 'waiting' && (
-          <button data-testid="demo-repeat" onClick={() => { forgetHints(lessonCode); setHintsGen(g => g + 1); setDemoVoice(false); socket.emit('demo:repeat'); }} style={{
+          <button data-testid="demo-repeat" onClick={() => {
+            setDemoVoice(false);
+            // the hints start over once the stage is back as given: with the old state they'd count ☝ as learnt
+            socket.emit('demo:repeat', () => { forgetHints(lessonCode); setHintsGen(g => g + 1); });
+          }} style={{
             marginBottom: 14, padding: '8px 10px', borderRadius: 8, border: '1px solid #ccc', background: '#fff',
             color: '#222', fontSize: 13, cursor: 'pointer',
           }}>↻ Повторить этап</button>
