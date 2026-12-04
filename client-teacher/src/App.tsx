@@ -361,7 +361,7 @@ function LoginForm({ onLogin, onDemo }: { onLogin: (teacher: Teacher, token: str
   const [forgot, setForgot] = useState(false);
 
   async function submit() {
-    if (!email.trim() || !password) return;
+    if (PAUSED || !email.trim() || !password) return;
     setError('');
     setLoading(true);
     try {

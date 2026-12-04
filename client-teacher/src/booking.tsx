@@ -72,6 +72,7 @@ function Picker({ onBooked, onBack }: { onBooked: (token: string, b: Booking) =>
   const isFree = (s: Slot) => videoMode === 'none' ? s.none : s.teacher;
 
   async function book() {
+    if (PAUSED) return;
     setSending(true);
     setError('');
     try {

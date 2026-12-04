@@ -175,6 +175,7 @@ function NameScreen({ onNext: next }: { onNext: (name: string) => void }) {
   const [name, setNameInput] = useState('');
   const [known, setKnown] = useState(profiles);
   function onNext(n: string) {
+    if (PAUSED) return; // nowhere to go: the lesson can't be joined (paused.tsx)
     enterProfile(n);
     next(n);
   }
