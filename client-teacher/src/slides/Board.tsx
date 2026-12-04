@@ -10,7 +10,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { CSSProperties, ReactNode } from 'react'
 import {
-  ActiveSelection, Canvas, Ellipse, FabricImage, Group, IText, Line, Path, PencilBrush, Rect, Triangle, util,
+  ActiveSelection, Canvas, Ellipse, FabricImage, Group, IText, Line, Path, PencilBrush, Rect, Triangle, config, util,
   type FabricObject, type TPointerEventInfo,
 } from 'fabric'
 import { SLIDE_HEIGHT as H, SLIDE_WIDTH as W } from './model'
@@ -40,6 +40,10 @@ const SHAPES: readonly Tool[] = ['line', 'arrow', 'rect', 'triangle', 'ellipse']
 // The eraser paints the page's own colour: it takes part of a stroke, and undo and sync work as for any stroke
 const ERASER_COLOR = '#ffffff'
 const ERASER_SCALE = 5
+// From this many earlier-sheet objects on a board they are drawn as one cached group (see buildLayer)
+const LAYER_MIN = 20
+// The group's cached picture covers the whole board: let it be sharp at full size on a big screen
+config.configure({ perfLimitSizeTotal: 4096 * 4096, maxCacheSideLimit: 8192 })
 
 const lineIcon = (children: ReactNode) => (
   <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"
@@ -62,9 +66,22 @@ const LineIcon = lineIcon(<path d="M5 19L19 5" />)
 const RectIcon = lineIcon(<rect x="4.5" y="5.5" width="15" height="13" rx="0.5" />)
 const SelectIcon = lineIcon(<path d="M20.5 20.5L3.5 3.5M3.5 13V3.5H13" />)
 const ArrowIcon = lineIcon(<path d="M2.5 12h19M15 5.5l6.5 6.5-6.5 6.5" />)
+// a hand pointing (drawn, not ☝: without a colour emoji font that one comes out as a tiny glyph)
+const POINTER_PATHS = <>
+  <path d="M10 9.5V4a2 2 0 0 0-4 0v10" />
+  <path d="M14 10V9a2 2 0 0 0-4 0v1" />
+  <path d="M18 11v-1a2 2 0 0 0-4 0" />
+  <path d="M18 11a2 2 0 1 1 4 0v3a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-6-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15" />
+</>
+const PointerIcon = lineIcon(POINTER_PATHS)
+/** The same hand inside a line of text: «Откройте инструментом …» */
+export const PointerGlyph = () => (
+  <svg width="1.1em" height="1.1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"
+    strokeLinecap="round" strokeLinejoin="round" aria-label="рука" role="img" style={{ verticalAlign: '-0.2em' }}>{POINTER_PATHS}</svg>
+)
 
 const TOOLS: { key: Tool; icon: ReactNode; title: string; teacherOnly?: boolean; onSlide?: boolean }[] = [
-  { key: 'slide', icon: '☝', title: 'Работа со слайдом: открыть скрытое, подвинуть объект', teacherOnly: true, onSlide: true },
+  { key: 'slide', icon: PointerIcon, title: 'Работа со слайдом: открыть скрытое, подвинуть объект', teacherOnly: true, onSlide: true },
   { key: 'select', icon: SelectIcon, title: 'Выбрать и двигать (Delete — удалить)' },
   { key: 'pen', icon: PencilIcon, title: 'Карандаш' },
   { key: 'marker', icon: '🖍', title: 'Маркер: полупрозрачный, для выделения', teacherOnly: true },
@@ -174,7 +191,36 @@ export function Board({ role = 'student', readOnly = false, link, underlay, pict
     const toJson = (o: FabricObject) => o.toObject() as BoardObject
     const sendOp = (op: BoardOp) => live.current.link?.send(op)
 
+    // ---- earlier sheets laid on this board (server: pinned) ----
+    // Hundreds of objects that don't change (a sheet's ruled grid alone is ~450 lines): drawn one by one, every
+    // redraw of the board — each stroke anyone adds — took a quarter of a second. Kept in one group with a cached
+    // picture of itself they cost a single drawImage. Not picked up one by one; a change to one rebuilds the group.
+    let layer: Group | null = null
+    const layerUids = new Set<string>()
+    const isLayer = (o: FabricObject) => o === layer
+    async function buildLayer() {
+      const pinned = [...known.current.values()].filter(o => o.pinned)
+      const objs = (await util.enlivenObjects(pinned)) as FabricObject[]
+      if (layer) fc.remove(layer)
+      layer = null
+      layerUids.clear()
+      for (const o of objs) { const old = byUid((o as Obj).uid!); if (old) fc.remove(old) }
+      if (objs.length >= LAYER_MIN) {
+        layer = new Group(objs, { objectCaching: true, selectable: false, evented: false })
+        pinned.forEach(o => layerUids.add(o.uid))
+        fc.insertAt(0, layer)
+      } else {
+        // too few to be worth a group: ordinary objects, under what is written over them
+        objs.forEach(style)
+        objs.forEach((o, i) => fc.insertAt(i, o))
+      }
+      fc.requestRenderAll()
+    }
+    let layerTimer = 0
+    const rebuildLayerSoon = () => { clearTimeout(layerTimer); layerTimer = window.setTimeout(() => enqueue(buildLayer), 60) }
+
     const style = (o: FabricObject) => {
+      if (isLayer(o)) return
       const { tool, readOnly } = live.current
       const sel = tool === 'select' && !readOnly && o.stroke !== ERASER_COLOR // a rub-out isn't something to pick up
       o.set({ selectable: sel, evented: sel, hoverCursor: 'move' })
@@ -190,6 +236,13 @@ export function Board({ role = 'student', readOnly = false, link, underlay, pict
         fc.discardActiveObject()
         fc.remove(...fc.getObjects().filter(o => !o.excludeFromExport))
         known.current.clear()
+        layer = null; layerUids.clear()
+      } else if (op.t === 'del' && layerUids.has(op.uid)) {
+        known.current.delete(op.uid)
+        rebuildLayerSoon()
+      } else if (op.t !== 'del' && (op.obj.pinned || layerUids.has(op.obj.uid))) {
+        known.current.set(op.obj.uid, op.obj)
+        rebuildLayerSoon()
       } else if (op.t === 'del') {
         const o = byUid(op.uid)
         if (o) { if (fc.getActiveObjects().includes(o)) fc.discardActiveObject(); fc.remove(o) }
@@ -212,12 +265,15 @@ export function Board({ role = 'student', readOnly = false, link, underlay, pict
 
     function loadState(objects: BoardObject[]) {
       enqueue(async () => {
-        const objs = (await util.enlivenObjects(objects)) as FabricObject[]
+        const grouped = objects.filter(o => o.pinned).length >= LAYER_MIN
+        const objs = (await util.enlivenObjects(grouped ? objects.filter(o => !o.pinned) : objects)) as FabricObject[]
         fc.discardActiveObject()
         fc.remove(...fc.getObjects())
+        layer = null; layerUids.clear()
         objs.forEach(style)
         if (objs.length) fc.add(...objs)
         known.current = new Map(objects.map(o => [o.uid, o]))
+        if (grouped) await buildLayer()
         undoStack.current = []; redoStack.current = []; syncHist()
         fc.requestRenderAll()
         live.current.onLoaded?.()
@@ -268,10 +324,12 @@ export function Board({ role = 'student', readOnly = false, link, underlay, pict
       redo: () => step(redoStack, undoStack, 'redo'),
       clear: () => {
         const all = fc.getObjects().filter(o => !o.excludeFromExport && (o as Obj).uid)
-        if (!all.length) return
-        const prev = all.map(o => known.current.get((o as Obj).uid!) ?? toJson(o))
+        const sheets = [...layerUids].map(u => known.current.get(u)).filter((o): o is BoardObject => !!o)
+        if (!all.length && !sheets.length) return
+        const prev = [...sheets, ...all.map(o => known.current.get((o as Obj).uid!) ?? toJson(o))]
         fc.discardActiveObject()
         fc.remove(...all)
+        if (layer) { fc.remove(layer); layer = null; layerUids.clear() }
         fc.requestRenderAll()
         commit([{ t: 'clear' }], prev.map(obj => ({ t: 'add', obj })))
       },

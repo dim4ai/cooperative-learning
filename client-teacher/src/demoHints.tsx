@@ -227,7 +227,7 @@ function pickHint(x: HintsInput, done: ReadonlySet<string>): Hint | Hint[] | nul
     // ☝ is taught in the first explanation; not again in the ones after the poll
     if (hidden > 0 && !done.has('reveal') && block !== 'b9' && block !== 'b12') {
       return [
-        { id: 'reveal', anchor: '[data-testid="tool-slide"]', prefer: { side: 'above', align: 'start' }, text: 'Ответы на этом слайде ученики пока не видят. Дайте подумать, потом выберите ☝…' },
+        { id: 'reveal', anchor: '[data-testid="tool-slide"]', prefer: { side: 'above', align: 'start' }, text: 'Ответы на этом слайде ученики пока не видят. Дайте подумать, потом выберите руку — первый инструмент на панели…' },
         { id: 'reveal-answer', anchor: '[data-hint="hidden-answer"]', text: '…и кликните по скрытому ответу, например по этому: он откроется у всех учеников.' },
       ];
     }
@@ -252,41 +252,46 @@ function pickHint(x: HintsInput, done: ReadonlySet<string>): Hint | Hint[] | nul
     const called = calledRooms.get(key) ?? new Set<string>();
     calledRooms.set(key, called);
     Object.keys(x.calls).forEach(r => called.add(r));
-    // at a student's board
-    if (x.room && x.quiet) return { id: 'spy-in', anchor: '[data-testid="quiet-reveal"]', prefer: { side: 'above', align: 'end' }, text:
-      'Вы здесь инкогнито: ученики вас не видят и не слышат. Заговорить с ними — «Войти открыто».' };
-    if (x.room) {
-      const call = x.calls[x.room];
-      if (x.legs) return [
-        { id: 'draw-legs', anchor: '[data-testid="tool-pen"]', prefer: { side: 'above', align: 'start' }, text:
-          'Помогите применить теорему Пифагора: выберите карандаш и обведите мигающие катеты на правом рисунке. '
-          + 'К AO — 5 клеток вправо и 2 вверх, к AB — 4 вверх и 2 вправо.' },
-        { id: `coach:${x.room}`, anchor: '[data-hint="room-back"]', text: 'Когда договорите, возвращайтесь в класс.' },
-      ];
-      // Глеб asks how to write the angles: the teacher writes it for him; this stays while another calls
-      if (call && /равенство углов/.test(call.note)) penRooms.add(x.room);
-      const pen: Hint | null = penRooms.has(x.room)
-        ? { id: `pen:${x.room}`, anchor: '[data-testid="tool-pen"]', prefer: { side: 'above', align: 'start' }, text: 'Вы можете написать на доске ученика, чтобы помочь ему.' } : null;
-      if ([...x.calling].some(r => r !== x.room)) {
-        const elsewhere: Hint = { id: 'call-elsewhere', anchor: '[data-testid="call-elsewhere-go"]', prefer: { side: 'above', align: 'start' }, text:
-          'Вас зовут ещё в одну группу — кому-то нужна помощь. Закончите объяснение здесь и переходите: «Перейти».' };
-        // the call's bar is right above the tools: the pen's hint goes under them, over the empty top of the board
-        return pen ? [{ ...pen, prefer: { side: 'below', align: 'start' } }, elsewhere] : elsewhere;
-      }
-      if (x.replyWaits) return { id: 'reply', anchor: '[data-testid="demo-reply-ready"]', text:
-        'Ученики ждут ответа. Ответьте своими словами в микрофон — или скажите готовый ответ этой кнопкой.' };
-      if (call && /а-бэ|AB = AO/.test(call.note)) return { id: `coach:${x.room}`, anchor: '[data-hint="room-back"]', text: 'Когда договорите, возвращайтесь в класс.' };
-      if (call) {
-        const back: Hint = { id: `coach:${x.room}`, anchor: '[data-hint="room-back"]', text: 'После ответа ученику возвращайтесь в класс.' };
-        // the first time at a student's board: the teacher may write on it
-        if (pen) return [pen, back];
-        return done.has('room-back') ? back : [
-          { id: 'draw', anchor: '[data-testid="tool-pen"]', prefer: { side: 'above', align: 'start' }, text: 'Вы можете писать и рисовать прямо на доске ученика — он сразу это увидит.' },
-          back,
+    // at a student's board: whatever else is said there, the way back to the class is always shown —
+    // the teacher may come from one call straight to another and lose the class
+    if (x.room) return withBack((() => {
+      // at a student's board
+      if (x.room && x.quiet) return { id: 'spy-in', anchor: '[data-testid="quiet-reveal"]', prefer: { side: 'above', align: 'end' }, text:
+        'Вы здесь инкогнито: ученики вас не видят и не слышат. Заговорить с ними — «Войти открыто».' };
+      if (x.room) {
+        const call = x.calls[x.room];
+        if (x.legs) return [
+          { id: 'draw-legs', anchor: '[data-testid="tool-pen"]', prefer: { side: 'above', align: 'start' }, text:
+            'Помогите применить теорему Пифагора: выберите карандаш и обведите мигающие катеты на правом рисунке. '
+            + 'К AO — 5 клеток вправо и 2 вверх, к AB — 4 вверх и 2 вправо.' },
+          { id: `coach:${x.room}`, anchor: '[data-hint="room-back"]', text: 'Когда договорите, возвращайтесь в класс.' },
         ];
+        // Глеб asks how to write the angles: the teacher writes it for him; this stays while another calls
+        if (call && /равенство углов/.test(call.note)) penRooms.add(x.room);
+        const pen: Hint | null = penRooms.has(x.room)
+          ? { id: `pen:${x.room}`, anchor: '[data-testid="tool-pen"]', prefer: { side: 'above', align: 'start' }, text: 'Вы можете написать на доске ученика, чтобы помочь ему.' } : null;
+        if ([...x.calling].some(r => r !== x.room)) {
+          const elsewhere: Hint = { id: 'call-elsewhere', anchor: '[data-testid="call-elsewhere-go"]', prefer: { side: 'above', align: 'start' }, text:
+            'Вас зовут ещё в одну группу — кому-то нужна помощь. Закончите объяснение здесь и переходите: «Перейти».' };
+          // the call's bar is right above the tools: the pen's hint goes under them, over the empty top of the board
+          return pen ? [{ ...pen, prefer: { side: 'below', align: 'start' } }, elsewhere] : elsewhere;
+        }
+        if (x.replyWaits) return { id: 'reply', anchor: '[data-testid="demo-reply-ready"]', text:
+          'Ученики ждут ответа. Ответьте своими словами в микрофон — или скажите готовый ответ этой кнопкой.' };
+        if (call && /а-бэ|AB = AO/.test(call.note)) return { id: `coach:${x.room}`, anchor: '[data-hint="room-back"]', text: 'Когда договорите, возвращайтесь в класс.' };
+        if (call) {
+          const back: Hint = { id: `coach:${x.room}`, anchor: '[data-hint="room-back"]', text: 'После ответа ученику возвращайтесь в класс.' };
+          // the first time at a student's board: the teacher may write on it
+          if (pen) return [pen, back];
+          return done.has('room-back') ? back : [
+            { id: 'draw', anchor: '[data-testid="tool-pen"]', prefer: { side: 'above', align: 'start' }, text: 'Вы можете писать и рисовать прямо на доске ученика — он сразу это увидит.' },
+            back,
+          ];
+        }
+        return done.has('room-back') ? null : { id: 'room-back', anchor: '[data-hint="room-back"]', text: 'Вы у доски учеников. Вернуться в класс — эта кнопка' };
       }
-      return done.has('room-back') ? null : { id: 'room-back', anchor: '[data-hint="room-back"]', text: 'Вы у доски учеников. Вернуться в класс — эта кнопка' };
-    }
+      return null
+    })())
     // pairs: before they set to work, the task is told to all the pairs at once
     if (stage === 'pairs' && !done.has('voice:done')) return x.voiceAll
       ? { id: 'voice-off', anchor: '[data-testid="voice-all"]', text: 'Вас слышат все пары. Нажмите кнопку ещё раз, чтобы выключить.' }
@@ -320,6 +325,13 @@ function pickHint(x: HintsInput, done: ReadonlySet<string>): Hint | Hint[] | nul
   }
 
   return null;
+}
+
+/** At a group's board: the hint over «Назад» comes with any other one there */
+function withBack(h: Hint | Hint[] | null): Hint | Hint[] {
+  const list = h === null ? [] : Array.isArray(h) ? h : [h];
+  if (list.some(x => x.anchor === '[data-hint="room-back"]')) return h!;
+  return [...list, { id: 'room-back', anchor: '[data-hint="room-back"]', text: list.length ? 'Вернуться в класс — эта кнопка' : 'Вы у доски учеников. Вернуться в класс — эта кнопка' }];
 }
 
 // ---------- the bubble ----------

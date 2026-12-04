@@ -83,16 +83,21 @@ export const STANDALONE = import.meta.env.VITE_STANDALONE === '1';
 // from there, booking a lesson with one's own class is on the real site
 const BOOK_URL = (import.meta.env.VITE_REAL_TEACHER_URL as string | undefined) ?? 'https://teacher.co-learn.ru/?demo';
 
+/** The name as on the main page: Unbounded, the dot amber */
+function Brand() {
+  return <span style={{ fontFamily: '"Unbounded", sans-serif', fontWeight: 600, fontSize: '0.92em', whiteSpace: 'nowrap' }}>co<span style={{ color: '#D18F2A' }}>·</span>learn</span>;
+}
+
 /** After the lesson with the simulated class: what it was about, and where to go from here */
 function SoloConclusion({ onBook }: { onBook: () => void }) {
   const p: CSSProperties = { margin: 0 };
   return (
     <div data-testid="demo-conclusion" style={{ fontSize: 14, lineHeight: 1.5, color: '#333', display: 'flex', flexDirection: 'column', gap: 10 }}>
-      <p style={p}>Вы попробовали демо-урок в интернет-классе Co-Learn с приёмами кооперативного обучения.</p>
+      <p style={p}>Вы попробовали демо-урок в интернет-классе <Brand /> с приёмами кооперативного обучения.</p>
       <p style={p}>Теперь вы знаете, как реализованы основные этапы занятия: объяснение, индивидуальная работа и работа в группах. Сочетайте их так, как нужно именно вашему уроку.</p>
       <p style={p}>Смысл кооперативного обучения в том, чтобы каждый ученик был занят весь урок и мог обсудить новое с товарищами: сначала думает сам, потом объясняет соседу, потом договаривается в группе. Учитель задаёт ход урока и подходит туда, где нужна помощь.</p>
       <p style={p}>У онлайн-формата есть и свои преимущества. Пары и четвёрки собираются автоматически, и никто не путает, с кем он работает. На самостоятельной работе ученики не видят чужих тетрадей и не слышат подсказок, поэтому каждый думает сам. А если вам нужно сделать объявление, тишину в классе можно вернуть одной кнопкой.</p>
-      <p style={p}>Урок для Co-Learn готовится в свободно доступном редакторе <a href={EDITOR_URL} target="_blank" rel="noreferrer">editor.co-learn.ru</a>: слайды, задания, листы учеников и этапы урока.</p>
+      <p style={p}>Урок для <Brand /> готовится в свободно доступном редакторе <a href={EDITOR_URL} target="_blank" rel="noreferrer">editor.co-learn.ru</a>: слайды, задания, листы учеников и этапы урока.</p>
       <p style={p}>Расскажите, что вам понравилось, а что было неудобно или непонятно. Если хотите провести такое занятие со своим классом, <a href={STANDALONE ? BOOK_URL : '#'} onClick={e => { if (STANDALONE) return; e.preventDefault(); onBook(); }}>забронируйте время</a>: ученики войдут по коду, без регистрации.</p>
     </div>
   );
@@ -201,7 +206,7 @@ export function DemoChoice({ onSolo, onBook, onBack }: { onSolo: (teacher: Teach
   return (
     <div style={screen}>
       <div style={{ width: 460, maxWidth: '100%', display: 'flex', flexDirection: 'column', gap: 12 }}>
-        <h2 style={{ margin: 0, textAlign: 'center' }}>Попробовать Co-Learn</h2>
+        <h2 style={{ margin: 0, textAlign: 'center' }}>Попробовать <Brand /></h2>
         <div style={card}>
           <b>Одному, прямо сейчас</b>
           <div style={cardText}>
@@ -323,7 +328,7 @@ const GUIDE: Record<string, { title: string; steps: string[]; short?: string[] }
     'Это этап, на котором вы объясняете материал сразу всему классу. Ученики слышат вас, видят слайды, которые вы показываете.',
     'Вы можете рисовать поверх них, и ученики увидят эти изменения в реальном времени.',
     'Сейчас ученики не изолированы по группам, а находятся в едином пространстве. Они могут задавать вопросы или отвечать, включив микрофон.',
-    'Листайте слайды стрелками. Скрытый ответ откройте инструментом ☝, когда ученики подумают.',
+    'Листайте слайды стрелками. Скрытый ответ откройте инструментом «рука» (первый на панели), когда ученики подумают.',
     'После объяснения нажмите «Всем понятно?»: красные рамки покажут, кто не понял. Затем выберите следующий блок в плане слева.',
   ], short: [
     'Это этап, на котором вы объясняете материал сразу всему классу. Ученики слышат вас, видят слайды, которые вы показываете.',

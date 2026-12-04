@@ -371,6 +371,19 @@ function scrawl(uid: string, text: string, x: number, y: number, h: number, colo
   };
 }
 
+/** A whole stroke as one object, as a real student's goes on the board when the pen is lifted:
+ *  drawn segment by segment, a stroke was dozens of objects, and every board showing it redrew all of them each time */
+function strokePath(uid: string, pts: { x: number; y: number }[], color: string, width: number) {
+  const r = (v: number) => Math.round(v * 10) / 10;
+  const xs = pts.map(p => p.x), ys = pts.map(p => p.y);
+  const l = Math.min(...xs), rt = Math.max(...xs), t = Math.min(...ys), b = Math.max(...ys);
+  return {
+    uid, type: 'Path', path: pts.map((p, i) => [i ? 'L' : 'M', r(p.x), r(p.y)]),
+    left: (l + rt) / 2, top: (t + b) / 2, originX: 'center', originY: 'center',
+    fill: '', stroke: color, strokeWidth: width, strokeLineCap: 'round', strokeLineJoin: 'round',
+  };
+}
+
 /** By room, in room order; a room past the end of the list uses the script from the start of it.
  *  Rooms call some time apart, so the teacher can get to each: three on the individual stage, two in pairs, one in fours
  *  (client-teacher/src/demoHints.tsx, CALLS counts on that). */
@@ -504,7 +517,7 @@ function voiceFor(who: string, lengths: Record<string, number>, stand?: Map<stri
  *  The lines are stand-ins: the dialogues come from the lessons session; no voice yet (the clip is silent) */
 const HANDS: Record<string, { who: string; id: string; text: string; ms: Record<string, number> }[]> = {
   b9: [
-    { who: 'Тимур', id: 'hand-b9-1', ms: { kirill: 8880, zahar: 8496, filipp: 8856, alexander: 8208, ermil: 8304 }, text: 'А разве свойство и признак — не одно и то же? Диагонали делятся пополам — это и признак, и свойство. И другие так же.' },
+    { who: 'Тимур', id: 'hand-b9-1', ms: { kirill: 9768, zahar: 9240, filipp: 9840, alexander: 9192, ermil: 9024 }, text: 'А разве свойство и признак — не одно и то же? Диагонали делятся пополам — это и признак, и свойство. И другие признаки так же.' },
     { who: 'Соня', id: 'hand-b9-2', ms: { dasha: 6864, lera: 6936, masha: 7392, jane: 7008 }, text: 'По-моему, разное: свойство — когда уже знаем, что это параллелограмм, а признак — чтобы это доказать.' },
   ],
 };
@@ -1246,13 +1259,13 @@ export class BotRun {
     const put = (obj: Record<string, unknown> & { uid: string; type: string }, more = false) => { if (!obj.uid) return; if (past) past(obj); else if (author) this.host.write(room, obj, author, more); else this.host.teacherWrite(room, obj); };
     const later = (t: number, f: () => void) => past ? f() : this.after(t, f);
     if (d.dot) put({ uid: uid(), type: 'Circle', radius: 7, left: d.dot[0], top: d.dot[1], originX: 'center', originY: 'center', fill: color, stroke: color, strokeWidth: 1 });
-    if (d.path) d.path.slice(1).forEach((p, i) => later(d.ts ? (d.ts[i + 1] - d.at) * ms : i * SEGMENT_MS, () => {
-      const [a, b] = [d.path![i], p];
-      put({
-        uid: uid(), type: 'Line', x1: a[0], y1: a[1], x2: b[0], y2: b[1], left: (a[0] + b[0]) / 2, top: (a[1] + b[1]) / 2,
-        originX: 'center', originY: 'center', stroke: d.thin && !d.color ? '#adb5bd' : color, strokeWidth: d.thin ? 2 : d.ws ? (d.ws[i] + d.ws[i + 1]) / 2 : 5, strokeLineCap: 'round',
-      }, i > 0);
-    }));
+    // the stroke goes on the board whole when it is done (its last point's time), not segment by segment
+    if (d.path && d.path.length > 1) {
+      const pts = d.path, last = pts.length - 1;
+      const width = d.thin ? 2 : d.ws?.length ? d.ws.reduce((a, w) => a + w, 0) / d.ws.length : 5;
+      later(d.ts ? (d.ts[last] - d.at) * ms : last * SEGMENT_MS, () =>
+        put(strokePath(uid(), pts.map(([x, y]) => ({ x, y })), d.thin && !d.color ? '#adb5bd' : color, width)));
+    }
     for (const t of [d.label && { ...d.label, size: 28 }, d.text && { ...d.text, size: 34 }]) {
       if (!t) continue;
       put({
@@ -1422,7 +1435,7 @@ export class BotRun {
       uid: uid(), type: 'Line', x1: a.x, y1: a.y, x2: b.x, y2: b.y, left: (a.x + b.x) / 2, top: (a.y + b.y) / 2,
       originX: 'center', originY: 'center', stroke: color, strokeWidth: w, strokeLineCap: 'round',
     }, author); };
-    if (d.path) d.path.slice(1).forEach((p, i) => this.after(i * SEGMENT_MS, () => line(px(d.path![i]), px(p))));
+    if (d.path && d.path.length > 1) { const pts = d.path; this.after((pts.length - 1) * SEGMENT_MS, () => this.host.write(room, strokePath(uid(), pts.map(px), color, 5 * k), author)); }
     if (d.angle) {
       // a right-angle mark: a small square in the corner
       const [c, a, b] = d.angle.map(px), s = 16 * at.s;
