@@ -134,6 +134,19 @@ try {
   const secs = (Date.now() - t0) / 1000
   check('25 MB of media pieces all answered', answered === 100, `${answered}/100 in ${secs.toFixed(1)} s`)
   check('media pace past the burst near 3 MB/s', secs > 2.5 && secs < 6, `${(25.6 / secs).toFixed(1)} MB/s overall`)
+
+  // a sender who doesn't wait for answers: nothing piles up on the server. The budget is spent now, so of
+  // 40 pieces sent at once at most one is held back, the rest are answered «slow down» right away;
+  // oversized pieces (a real one is 256 KB) are never held
+  const answers = await Promise.all(Array.from({ length: 40 }, (_, seq) =>
+    tA.timeout(4000).emitWithAck('media:chunk', { tid: 'none', seq, data: piece }).catch(() => ({ timeout: true }))))
+  const slow = answers.filter((r) => r?.error === 'slow down').length, hung = answers.filter((r) => r?.timeout).length
+  check('pieces sent without waiting: at most one held, none hang', slow >= 38 && hung === 0, `${slow} «slow down», ${hung} hung`)
+  await wait(6000) // the budget comes back
+  const huge = new Uint8Array(4_000_000).buffer
+  const hugeAnswers = await Promise.all(Array.from({ length: 6 }, (_, seq) =>
+    tA.timeout(4000).emitWithAck('media:chunk', { tid: 'none', seq, data: huge }).catch(() => ({ timeout: true }))))
+  check('oversized pieces are never held', hugeAnswers.every((r) => !r?.timeout), JSON.stringify(hugeAnswers.map((r) => r?.error ?? (r?.stop ? 'stop' : '?'))))
 } finally {
   for (const s of sockets) s.close()
   await A.cancel(); await B.cancel()

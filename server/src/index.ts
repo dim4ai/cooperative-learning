@@ -18,7 +18,7 @@ import {
   studentScenes, studentScene, scenesMedia, allowedHashes, type SlidesState, type Material,
 } from './slides';
 import type { Block, Scene } from './slides';
-import { MediaRelay, type ChunkMsg } from './mediaRelay';
+import { MediaRelay, CHUNK, type ChunkMsg } from './mediaRelay';
 import { Throttle, hashIp } from './demoGuard';
 import { bookableStarts, isHeld, peakTaken, type BookingMode, type BookingRecord } from './booking';
 import { createSampler } from './loadSampler';
@@ -1851,8 +1851,10 @@ function sweepAttempts(store: Map<string, AttemptEntry>) {
 const EVENTS_PER_S = 100, EVENTS_BURST = 600;
 const BYTES_PER_S = 3_000_000, BYTES_BURST = 15_000_000;
 const DROPS_BEFORE_CUT = 3000;
+const MEDIA_PIECE_MAX = CHUNK + 1024; // a piece of a media file (mediaRelay.ts) and its fields
 function limitRate(socket: import('socket.io').Socket) {
   let events = EVENTS_BURST, bytes = BYTES_BURST, at = Date.now(), dropped = 0;
+  let holding = false; // at most one piece waits: a sender who doesn't wait for answers gets the rest dropped
   const refill = () => {
     const now = Date.now(), dt = (now - at) / 1000;
     at = now;
@@ -1863,11 +1865,13 @@ function limitRate(socket: import('socket.io').Socket) {
     refill();
     const size = packetBytes(packet.slice(1));
     // a piece of a media file waits for its turn instead: its sender waits for the answer before the next
-    // piece, so holding it back slows the transfer down, and dropping it would stall the transfer
-    if (packet[0] === 'media:chunk' && events >= 1 && size <= BYTES_BURST) {
+    // piece, so holding it back slows the transfer down, and dropping it would stall the transfer.
+    // Only one piece of a real piece's size is held at a time, so what waits in memory stays under 300 KB
+    if (packet[0] === 'media:chunk' && events >= 1 && size <= MEDIA_PIECE_MAX && !holding) {
       events -= 1; bytes -= size;
-      if (bytes >= 0) next();
-      else setTimeout(() => next(), Math.ceil(-bytes / BYTES_PER_S * 1000));
+      if (bytes >= 0) { next(); return; }
+      holding = true;
+      setTimeout(() => { holding = false; if (socket.connected) next(); }, Math.ceil(-bytes / BYTES_PER_S * 1000));
       return;
     }
     if (events < 1 || bytes < size) {
