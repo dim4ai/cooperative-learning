@@ -6,7 +6,7 @@
 <title>co-learn</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Zilla+Slab:wght@500;600;700&family=Karla:wght@400;500;600;700&family=IBM+Plex+Mono:wght@500;600&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Roboto+Slab:wght@500;600;700&family=IBM+Plex+Sans:wght@400;500;600;700&family=Unbounded:wght@600&family=IBM+Plex+Mono:wght@500;600&display=swap" rel="stylesheet">
 <style>
   :root{
     --ground:      #F3F0E5;
@@ -17,8 +17,8 @@
     --amber:       #D18F2A;
     --amber-ink:   #7A5417;
     --line:        #C7BFA3;
-    --font-display: "Zilla Slab", Georgia, "Times New Roman", serif;
-    --font-body:    "Karla", -apple-system, "Segoe UI", sans-serif;
+    --font-display: "Roboto Slab", Georgia, "Times New Roman", serif;
+    --font-body:    "IBM Plex Sans", -apple-system, "Segoe UI", sans-serif;
     --font-mono:    "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, monospace;
     --container: 1180px;
   }
@@ -55,7 +55,9 @@
 
   .topbar{ padding: 1.1rem 0; border-bottom: 1px solid var(--line); }
   .topbar .wrap{ display:flex; align-items:center; justify-content:space-between; }
-  .brand{ font-family: var(--font-display); font-weight: 700; font-size: 1.15rem; }
+  .brand{ font-family: "Unbounded", var(--font-body); font-weight: 600; font-size: 1.25rem; }
+  .bw{ font-family: "Unbounded", var(--font-body); font-weight: 600; font-size: .92em; white-space: nowrap; }
+  .bw .dot{ color: var(--amber); }
   .brand .dot{ color: var(--amber); }
 
   .btn{
@@ -102,6 +104,28 @@
     background: color-mix(in srgb, var(--surface) 75%, transparent);
     padding: 0.25em 0.6em; border-radius: 3px;
   }
+  .write-us{ margin-top: 3.2rem; max-width: 30rem; text-align: center; }
+  .link-btn{ background: none; border: none; padding: 0; font: inherit; font-size: 0.95rem; color: var(--ink-soft);
+    text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+  .link-btn:hover{ color: var(--ink); }
+  dialog.fb{ border: 1px solid var(--line); border-radius: 6px; background: var(--ground); color: var(--ink);
+    width: min(30rem, calc(100vw - 2rem)); padding: 0; box-shadow: 0 12px 40px rgba(0,0,0,.25); }
+  dialog.fb::backdrop{ background: rgba(0,0,0,.4); }
+  .fb form{ padding: 1.2rem 1.3rem; display: flex; flex-direction: column; gap: .8rem; }
+  .fb h2{ font-family: var(--font-display); font-weight: 600; font-size: 1.35rem; margin: 0; }
+  .fb .kinds{ display: flex; gap: .4rem; }
+  .fb .kinds label{ flex: 1; text-align: center; padding: .45em .3em; border: 1px solid var(--line); border-radius: 3px;
+    cursor: pointer; font-size: .92rem; background: var(--surface); }
+  .fb .kinds input{ position: absolute; opacity: 0; pointer-events: none; }
+  .fb .kinds label:has(input:checked){ border-color: var(--amber); background: color-mix(in srgb, var(--amber) 22%, transparent); font-weight: 600; }
+  .fb textarea, .fb input[type=email]{ font: inherit; font-size: .97rem; color: var(--ink); background: #fff; border: 1px solid var(--line);
+    border-radius: 3px; padding: .55em .7em; width: 100%; }
+  .fb textarea{ min-height: 8rem; resize: vertical; }
+  .fb .hint{ font-size: .88rem; color: var(--ink-soft); margin: 0; }
+  .fb .row{ display: flex; gap: .6rem; justify-content: flex-end; align-items: center; }
+  .fb .status{ margin-right: auto; font-size: .9rem; color: var(--ink-soft); }
+  .fb .status.err{ color: #b3261e; }
+  .fb .btn-soft{ border: 1px solid var(--line); background: var(--surface); color: var(--ink); }
 </style>
 </head>
 <body>
@@ -116,15 +140,16 @@
   <div class="wrap hero-grid">
     <div>
       <h1>Класс, который работает вместе</h1>
-      <p class="sub">co-learn — открытая платформа для уроков по методике кооперативного обучения: ученики работают в парах и четвёрках, учитель видит и слышит каждую группу.</p>
+      <p class="sub"><span class="bw">co<span class="dot">·</span>learn</span> — открытая платформа для уроков по методике кооперативного обучения: ученики работают в парах и четвёрках, учитель видит и слышит каждую группу.</p>
       <nav class="menu">
         <a href="https://teacher.co-learn.ru" class="btn btn-soft">Учителям</a>
         <a href="https://student.co-learn.ru" class="btn btn-soft">Ученикам</a>
-        <a class="pair wide group" href="https://pair.co-learn.ru/"><span>Индивидуальное занятие</span></a>
+        <a class="pair wide group" href="/individual/"><span>Индивидуальное занятие</span></a>
         <a class="pair wide" href="/demo/index.html"><span>Провести урок с виртуальным классом</span></a>
         <a class="pair group" href="https://editor.co-learn.ru/"><span>Редактор уроков</span></a>
         <a class="pair group" href="https://player.co-learn.ru/"><span>Проигрыватель записей</span></a>
       </nav>
+      <p class="write-us"><button type="button" class="link-btn" id="write-us">Написать нам: ошибка, предложение, отзыв</button></p>
     </div>
     <div class="stage-canvas-box">
       <canvas id="formationCanvas" aria-hidden="true"></canvas>
@@ -303,5 +328,54 @@
 })();
 </script>
 
+<dialog class="fb" id="fb" aria-label="Написать нам">
+  <form id="fb-form">
+    <h2>Написать нам</h2>
+    <div class="kinds" role="radiogroup" aria-label="О чём письмо">
+      <label><input type="radio" name="kind" value="bug" checked>Ошибка</label>
+      <label><input type="radio" name="kind" value="idea">Предложение</label>
+      <label><input type="radio" name="kind" value="other">Отзыв</label>
+    </div>
+    <textarea id="fb-text" maxlength="4000" required placeholder="Что делали, что ожидали, что вышло. Чем подробнее, тем быстрее найдём."></textarea>
+    <input type="email" id="fb-contact" maxlength="200" placeholder="Почта для ответа — по желанию">
+    <div class="row">
+      <span class="status" id="fb-status" role="status"></span>
+      <button type="button" class="btn btn-sm btn-soft" id="fb-close">Закрыть</button>
+      <button type="submit" class="btn btn-sm btn-primary" id="fb-send">Отправить</button>
+    </div>
+  </form>
+</dialog>
+<script>
+(function(){
+  var API = 'https://api.co-learn.ru';
+  var dlg = document.getElementById('fb'), form = document.getElementById('fb-form');
+  var text = document.getElementById('fb-text'), contact = document.getElementById('fb-contact');
+  var status = document.getElementById('fb-status'), send = document.getElementById('fb-send');
+  var HINTS = { bug: 'Что делали, что ожидали, что вышло. Чем подробнее, тем быстрее найдём.',
+    idea: 'Чего не хватает, что сделать удобнее.', other: 'Как вам co-learn, что понравилось, что нет.' };
+  var ERRORS = { 'too many': 'Слишком много писем подряд. Попробуйте через час.',
+    'not configured': 'Отправка писем пока не настроена. Попробуйте позже.', empty: 'Напишите хотя бы пару слов.' };
+  function say(t, err){ status.textContent = t; status.className = 'status' + (err ? ' err' : ''); }
+  document.getElementById('write-us').addEventListener('click', function(){
+    form.hidden = false; say(''); send.disabled = false; dlg.showModal(); text.focus();
+  });
+  document.getElementById('fb-close').addEventListener('click', function(){ dlg.close(); });
+  dlg.addEventListener('click', function(e){ if (e.target === dlg) dlg.close(); });
+  form.addEventListener('change', function(e){ if (e.target.name === 'kind') text.placeholder = HINTS[e.target.value]; });
+  form.addEventListener('submit', function(e){
+    e.preventDefault();
+    var kind = form.querySelector('input[name=kind]:checked').value;
+    send.disabled = true; say('Отправляем…');
+    fetch(API + '/feedback', { method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ app: 'landing', kind: kind, text: text.value, contact: contact.value,
+        where: 'главная; окно ' + innerWidth + '×' + innerHeight }) })
+      .then(function(r){
+        if (r.ok) { text.value = ''; say(contact.value.trim() ? 'Спасибо! Письмо отправлено, ответим по указанному адресу.' : 'Спасибо! Письмо отправлено.'); return; }
+        return r.json().catch(function(){ return {}; }).then(function(j){ say(ERRORS[j.error] || 'Не получилось отправить. Попробуйте позже.', true); send.disabled = false; });
+      })
+      .catch(function(){ say('Нет связи с сервером. Проверьте интернет.', true); send.disabled = false; });
+  });
+})();
+</script>
 </body>
 </html>

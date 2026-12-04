@@ -36,7 +36,7 @@ export async function sendMail(to: string, subject: string, text: string, replyT
 const FEEDBACK_KINDS = { bug: 'Ошибка', idea: 'Предложение', other: 'Отзыв' } as const;
 type FeedbackKind = keyof typeof FEEDBACK_KINDS;
 /** Apps that have the form; the name goes into the subject */
-const FEEDBACK_APPS = ['editor', 'teacher', 'student'] as const;
+const FEEDBACK_APPS = ['editor', 'teacher', 'student', 'landing'] as const;
 export const FEEDBACK_PER_IP_PER_HOUR = 5;
 const EMAIL_RE = /^[^\s@<>"',;]+@[^\s@<>"',;]+\.[^\s@<>"',;]+$/;
 

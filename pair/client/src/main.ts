@@ -1538,6 +1538,8 @@ function escapeHtml(s: string) {
 }
 
 async function route() {
+  // «Начать занятие» on co-learn.ru: a fresh lesson straight away, its teacher link in the address bar
+  if (location.hash === '#new') history.replaceState(null, '', '#t.' + newKey())
   const cam = camEntry()
   if (cam) return phoneScreen(app, cam.room, cam.owner)
   const entry = await entryFromHash()
