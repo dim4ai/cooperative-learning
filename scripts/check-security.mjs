@@ -2,7 +2,7 @@
 // Usage: node scripts/check-security.mjs [api base]   (default http://127.0.0.1:13113)
 // Covers: joinPair only into own lesson rooms; roles from a fixed set; board-only connection needs the key
 // given with the room; calls only for one's own room; nested objects can't make browsers fetch; board size caps;
-// event rate limit. Each check is also an ordinary use that must keep working.
+// event rate limit (media pieces held back, not dropped). Each check is also an ordinary use that must keep working.
 import { createRequire } from 'module'
 const { io } = createRequire(new URL('../client-teacher/', import.meta.url))('socket.io-client')
 const API = process.argv[2] ?? 'http://127.0.0.1:13113'
@@ -13,8 +13,9 @@ const check = (label, ok, info = '') => { if (!ok) failed++; console.log((ok ? '
 
 async function demoLesson(ip) {
   const { body: { slots } } = await j('/demo/slots')
-  const slot = slots.find((s) => s.teacher)
-  const b = await j('/demo/bookings', { method: 'POST', body: JSON.stringify({ startsAt: slot.startsAt, videoMode: 'teacher' }), headers: { 'x-forwarded-for': ip } })
+  // the nearest slot, open now (its window starts 15 min early); no video needed for these checks
+  const slot = slots.find((s) => s.none)
+  const b = await j('/demo/bookings', { method: 'POST', body: JSON.stringify({ startsAt: slot.startsAt, videoMode: 'none' }), headers: { 'x-forwarded-for': ip } })
   if (!b.body.token) throw new Error('booking ' + b.status + ' ' + JSON.stringify(b.body))
   const auth = { authorization: 'Bearer ' + b.body.token }
   const e = await j('/demo/bookings/mine/enter', { method: 'POST', headers: auth })
@@ -124,6 +125,15 @@ try {
   await wait(500)
   check('normal drawing after a pause passes', sA2.ops.length === 20, `${sA2.ops.length} of 20`)
   check('flooding student still connected (under cut-off)', sA.connected)
+
+  // rate limit vs media: pieces of a file (256 KB, binary) are held back, not dropped: every one is answered,
+  // and past the 15 MB burst they go at about 3 MB/s (binary counted by its length, not as JSON numbers)
+  const piece = new Uint8Array(256 * 1024).buffer
+  const t0 = Date.now(); let answered = 0
+  for (let seq = 0; seq < 100; seq++) { try { await tA.timeout(5000).emitWithAck('media:chunk', { tid: 'none', seq, data: piece }); answered++ } catch {} }
+  const secs = (Date.now() - t0) / 1000
+  check('25 MB of media pieces all answered', answered === 100, `${answered}/100 in ${secs.toFixed(1)} s`)
+  check('media pace past the burst near 3 MB/s', secs > 2.5 && secs < 6, `${(25.6 / secs).toFixed(1)} MB/s overall`)
 } finally {
   for (const s of sockets) s.close()
   await A.cancel(); await B.cancel()

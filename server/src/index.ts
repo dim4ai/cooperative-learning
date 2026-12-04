@@ -1853,14 +1853,27 @@ const BYTES_PER_S = 3_000_000, BYTES_BURST = 15_000_000;
 const DROPS_BEFORE_CUT = 3000;
 function limitRate(socket: import('socket.io').Socket) {
   let events = EVENTS_BURST, bytes = BYTES_BURST, at = Date.now(), dropped = 0;
-  socket.use((packet, next) => {
+  const refill = () => {
     const now = Date.now(), dt = (now - at) / 1000;
     at = now;
     events = Math.min(EVENTS_BURST, events + dt * EVENTS_PER_S);
     bytes = Math.min(BYTES_BURST, bytes + dt * BYTES_PER_S);
-    let size = 0;
-    try { size = JSON.stringify(packet.slice(1)).length; } catch { size = BYTES_BURST; }
+  };
+  socket.use((packet, next) => {
+    refill();
+    const size = packetBytes(packet.slice(1));
+    // a piece of a media file waits for its turn instead: its sender waits for the answer before the next
+    // piece, so holding it back slows the transfer down, and dropping it would stall the transfer
+    if (packet[0] === 'media:chunk' && events >= 1 && size <= BYTES_BURST) {
+      events -= 1; bytes -= size;
+      if (bytes >= 0) next();
+      else setTimeout(() => next(), Math.ceil(-bytes / BYTES_PER_S * 1000));
+      return;
+    }
     if (events < 1 || bytes < size) {
+      // whoever waits for an answer gets one: no hanging until their timeout
+      const ack = packet[packet.length - 1];
+      if (typeof ack === 'function') ack({ error: 'slow down' });
       if (++dropped === DROPS_BEFORE_CUT) {
         console.log(`! rate: ${clientIp(socket)} cut off after ${dropped} dropped events`);
         socket.disconnect(true);
@@ -1870,6 +1883,19 @@ function limitRate(socket: import('socket.io').Socket) {
     events -= 1; bytes -= size; dropped = 0;
     next();
   });
+}
+
+/** What a packet weighs on the wire: binary parts by their length (JSON would spell a Buffer out as numbers) */
+function packetBytes(v: unknown, depth = 0): number {
+  if (v == null || typeof v === 'function') return 0;
+  if (Buffer.isBuffer(v) || v instanceof ArrayBuffer || ArrayBuffer.isView(v)) return (v as { byteLength: number }).byteLength;
+  if (typeof v === 'string') return v.length;
+  if (typeof v !== 'object') return 8;
+  if (depth > 32) return BYTES_BURST; // nothing real nests this deep
+  let n = 2;
+  if (Array.isArray(v)) for (const x of v) n += packetBytes(x, depth + 1) + 1;
+  else for (const [k, x] of Object.entries(v)) n += k.length + 4 + packetBytes(x, depth + 1);
+  return n;
 }
 
 io.on('connection', async (socket) => {
