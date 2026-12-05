@@ -1,8 +1,7 @@
 // On the start screen: how students will see the teacher — the name and the picture.
 import { useEffect, useRef, useState } from 'react';
 import { AVATARS, AvatarPicker, DEFAULT_AVATAR, TEACHER_TITLE_MAX } from './avatars';
-import { makeRoundPhoto, sameProfile, setTeacherProfile, useTeacherProfile } from './teacherProfile';
-import { updateJournal, useJournal } from './journal';
+import { makeRoundPhoto, setTeacherProfile, useTeacherProfile } from './teacherProfile';
 import type { TeacherProfile } from './teacherProfile';
 
 const linkButton = {
@@ -15,13 +14,10 @@ export function TeacherLookEditor() {
   const [picking, setPicking] = useState(false);
   const [error, setError] = useState('');
   const fileRef = useRef<HTMLInputElement>(null);
-  // the journal may bring a newer name once it opens
+  // a names file may bring another name
   useEffect(() => { setTitle(profile.title); }, [profile.title]);
 
   const save = (patch: Partial<TeacherProfile>) => setTeacherProfile({ ...profile, ...patch });
-  const journal = useJournal();
-  const saved = journal.status === 'open' ? journal.data?.profile : undefined;
-  const unsaved = journal.status === 'open' && !sameProfile(profile, saved);
   const commitTitle = () => { if (title.trim() !== profile.title.trim()) save({ title: title.trim() }); };
 
   async function onFile(file: File | undefined) {
@@ -63,11 +59,6 @@ export function TeacherLookEditor() {
         onChange={e => { onFile(e.target.files?.[0]); e.target.value = ''; }} />
       {error && <div style={{ color: '#e74c3c', fontSize: 13 }}>{error}</div>}
       {picking && <AvatarPicker value={profile.avatar} onChange={id => { save({ avatar: id, photo: null }); setPicking(false); }} />}
-      {unsaved && (
-        <button data-testid="profile-save" onClick={() => updateJournal(d => ({ ...d, profile }))} style={{
-          padding: '7px 10px', fontSize: 14, borderRadius: 6, border: '1px solid #4a90e2', background: '#fff', color: '#4a90e2', cursor: 'pointer',
-        }}>Сохранить в профиль</button>
-      )}
       <div style={{ height: 40 }} />
     </div>
   );

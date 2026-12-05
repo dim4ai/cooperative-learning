@@ -50,10 +50,9 @@ export function ModeButton({ mode, chosen, onChoose }: { mode: VideoMode; chosen
 }
 
 // The teacher's start screen after login: check camera/mic, then start a new lesson or join one by code.
-export function MediaSetup({ token, initial, error: lessonError, onJoin, onUnauthorized, journalLabel, onJournal, onLogout, classCode, profileLocked }: {
+export function MediaSetup({ token, initial, error: lessonError, onJoin, onUnauthorized, journalLabel, onJournal, onLogout, classCode }: {
   journalLabel: string;
   classCode?: string; // the chosen class's code from last time
-  profileLocked?: boolean; // the profile exists but its password wasn't typed since the page opened
   onJournal: () => void;
   onLogout: () => void;
   token: string;
@@ -81,13 +80,7 @@ export function MediaSetup({ token, initial, error: lessonError, onJoin, onUnaut
     setCodeInput(prev => !prev.trim() || prev.trim() === prefilled ? classCode : prev);
   }, [classCode, prefilled]);
 
-  // Starting with the profile closed: no class journal, nothing from the profile — the teacher is asked first
-  const [askNoProfile, setAskNoProfile] = useState<{ reuse?: string } | null>(null);
-  useEffect(() => { if (!profileLocked) setAskNoProfile(null); }, [profileLocked]);
-  function start(reuse?: string) {
-    if (profileLocked) { setAskNoProfile({ reuse }); return; }
-    createNew(reuse);
-  }
+  const start = (reuse?: string) => createNew(reuse);
 
   async function createNew(reuse?: string) {
     setCreating(true);
@@ -157,16 +150,6 @@ export function MediaSetup({ token, initial, error: lessonError, onJoin, onUnaut
             Начать
           </button>
         </div>
-        {askNoProfile && (
-          <div data-testid="no-profile-warning" style={{ border: '1px solid #f0c36d', background: '#fff8e6', borderRadius: 6, padding: 10, fontSize: 13, color: '#222', display: 'flex', flexDirection: 'column', gap: 8 }}>
-            <div>Профиль не открыт: урок начнётся без журнала класса, и данные профиля не подтянутся.</div>
-            <div style={{ display: 'flex', gap: 8 }}>
-              <button onClick={onJournal} style={{ ...mainButton, fontSize: 13, padding: '6px 10px' }}>Открыть профиль</button>
-              <button data-testid="start-without-profile" onClick={() => { const a = askNoProfile; setAskNoProfile(null); createNew(a.reuse); }}
-                style={{ ...mainButton, fontSize: 13, padding: '6px 10px', background: '#fff', color: '#222', border: '1px solid #ccc' }}>Начать без профиля</button>
-            </div>
-          </div>
-        )}
         {(createError || lessonError) && <div style={{ color: '#e74c3c', fontSize: 13, textAlign: 'center' }}>{createError || lessonError}</div>}
         <button data-testid="logout" onClick={onLogout} style={{
           marginTop: 14, padding: '8px 10px', fontSize: 14, borderRadius: 6, cursor: 'pointer',

@@ -1,6 +1,5 @@
-// Logging in: the password stays in the browser; the server gets a key derived from it, and
-// another key from the same password opens the journal.
-import { derivePasswordKeys } from './journalCrypto';
+// Logging in: the password stays in the browser; the server gets a key derived from it.
+import { deriveAuthKey } from './passwordKey';
 
 export interface Teacher {
   id: number;
@@ -9,11 +8,11 @@ export interface Teacher {
 }
 
 export type LoginResult =
-  | { ok: true; teacher: Teacher; token: string; wrapKey: CryptoKey }
+  | { ok: true; teacher: Teacher; token: string }
   | { ok: false; error: 'wrong' | 'tooMany' };
 
 export async function logIn(email: string, password: string): Promise<LoginResult> {
-  const { authKey, wrapKey } = await derivePasswordKeys(email, password);
+  const authKey = await deriveAuthKey(email, password);
   const post = (extra: object) => fetch(`${import.meta.env.VITE_API_URL}/login`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -25,5 +24,5 @@ export async function logIn(email: string, password: string): Promise<LoginResul
   if (res.status === 429) return { ok: false, error: 'tooMany' };
   if (!res.ok) return { ok: false, error: 'wrong' };
   const { teacher, token } = await res.json();
-  return { ok: true, teacher, token, wrapKey };
+  return { ok: true, teacher, token };
 }

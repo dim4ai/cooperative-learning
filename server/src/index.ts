@@ -7,7 +7,7 @@ import jwt from 'jsonwebtoken';
 import { Server, type Socket } from 'socket.io';
 import { AccessToken, RoomServiceClient, TrackSource } from 'livekit-server-sdk';
 import {
-  verifyTeacher, checkPassword, getTeacherSessionVersion, createLesson, LessonLimitError, migrate, VIDEO_MODES, type VideoMode, getLessonByCode, cleanupExpiredLessons, setLessonVideoMode,
+  verifyTeacher, getTeacherSessionVersion, createLesson, LessonLimitError, migrate, VIDEO_MODES, type VideoMode, getLessonByCode, cleanupExpiredLessons, setLessonVideoMode,
   isAuthKey, getJournal, saveJournal, changePassword, hasJournal,
   hasPasswordReset, startPasswordReset, peekPasswordReset, finishPasswordReset,
   hasDemo, deleteLesson, saveDemo, loadCurrentDemos, saveBooking, loadCurrentBookings, saveDemoFeedback, addDemoIpStats, saveLoadSample, cleanupDemoLogs,
@@ -133,12 +133,12 @@ app.use((req, res, next) => {
 // The lesson structure (slides JSON) may be a few MB; everything else is small
 const smallJson = express.json();
 const materialJson = express.json({ limit: MAX_MATERIAL_JSON_BYTES });
-// The teacher's journal: ciphertext the server can't read, one per teacher
-const MAX_JOURNAL_BYTES = Number(process.env.MAX_JOURNAL_BYTES) || 1024 * 1024;
+// The teacher's journal: numbers only, one per teacher
+const MAX_JOURNAL_BYTES = Number(process.env.MAX_JOURNAL_BYTES) || 512 * 1024;
 const journalJson = express.json({ limit: MAX_JOURNAL_BYTES + 4096 });
 app.use((req, res, next) => (
   /^\/lessons\/[^/]+\/material$/.test(req.path) ? materialJson
-  : req.path === '/journal' || req.path === '/password' || req.path === '/password/reset' ? journalJson
+  : req.path === '/journal' ? journalJson
   : smallJson
 )(req, res, next));
 
@@ -208,7 +208,32 @@ app.post('/lessons', requireAuth, async (req: AuthedRequest, res) => {
   res.json({ lesson });
 });
 
-const isJournalData = (v: unknown): v is string => typeof v === 'string' && v.length > 0 && v.length <= MAX_JOURNAL_BYTES;
+// No names may come here: every field is a number, a random id or a code we made, so a name
+// can't be slipped in even by mistake. Names are kept by the teacher, next to these numbers.
+const isId = (v: unknown) => typeof v === 'string' && /^[0-9a-f]{16}$/.test(v);
+const isNum = (v: unknown, max: number) => Number.isInteger(v) && (v as number) >= 0 && (v as number) <= max;
+const isSeatId = (v: unknown) => v === null || (typeof v === 'string' && /^[gx]\d{1,2}r[01]c[01]$/.test(v));
+const onlyKeys = (o: object, keys: string[]) => Object.keys(o).every(k => keys.includes(k));
+const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+function isJournalStudent(v: unknown): boolean {
+  return isObj(v) && onlyKeys(v, ['id', 'n', 'uuids', 'seat']) && isId(v.id) && isNum(v.n, 9999)
+    && Array.isArray(v.uuids) && v.uuids.length <= 50 && v.uuids.every(isUuid) && isSeatId(v.seat);
+}
+function isJournalClass(v: unknown): boolean {
+  return isObj(v) && onlyKeys(v, ['id', 'n', 'capacity', 'lastCode', 'students']) && isId(v.id) && isNum(v.n, 9999)
+    && isNum(v.capacity, 32) && (v.lastCode === undefined || (typeof v.lastCode === 'string' && /^[a-z0-9]{1,32}$/.test(v.lastCode)))
+    && Array.isArray(v.students) && v.students.length <= 200 && v.students.every(isJournalStudent);
+}
+function isJournalData(v: unknown): v is string {
+  if (typeof v !== 'string' || !v.length || v.length > MAX_JOURNAL_BYTES) return false;
+  try {
+    const d: unknown = JSON.parse(v);
+    return isObj(d) && onlyKeys(d, ['v', 'classes']) && d.v === 2
+      && Array.isArray(d.classes) && d.classes.length <= 200 && d.classes.every(isJournalClass);
+  } catch {
+    return false;
+  }
+}
 
 app.get('/journal', requireAuth, async (req: AuthedRequest, res) => {
   if (!hasJournal) { res.status(503).json({ error: 'journal unavailable' }); return; }
@@ -230,27 +255,24 @@ app.put('/journal', requireAuth, async (req: AuthedRequest, res) => {
   res.json({ version: saved });
 });
 
-// Password change: the journal's key rewrapped by the new password comes along. A forgotten
-// password is reset by mail instead (/password/forgot below).
+// Password change. A forgotten password is reset by mail instead (/password/forgot below).
 app.post('/password', requireAuth, async (req: AuthedRequest, res) => {
   const ip = clientIpFromReq(req);
   if (isLockedOut(loginAttempts, ip)) {
     res.status(429).json({ error: 'too many attempts' });
     return;
   }
-  const { authKey, newAuthKey, journal } = req.body ?? {};
-  const journalOk = journal === null || (Number.isInteger(journal?.version) && isJournalData(journal?.data));
-  if (!isAuthKey(authKey) || !isAuthKey(newAuthKey) || !journalOk) {
-    res.status(400).json({ error: 'authKey, newAuthKey and journal are required' });
+  const { authKey, newAuthKey } = req.body ?? {};
+  if (!isAuthKey(authKey) || !isAuthKey(newAuthKey)) {
+    res.status(400).json({ error: 'authKey and newAuthKey are required' });
     return;
   }
-  const result = await changePassword(req.teacherId!, authKey, newAuthKey, journal).catch(() => null);
+  const result = await changePassword(req.teacherId!, authKey, newAuthKey).catch(() => null);
   if (result === 'wrong password') {
     recordFailedAttempt(loginAttempts, ip);
     res.status(401).json({ error: 'wrong password' });
     return;
   }
-  if (result === 'conflict') { res.status(409).json({ error: 'journal has changed' }); return; }
   if (result === null) { res.status(500).json({ error: 'failed to change password' }); return; }
   clearAttempts(loginAttempts, ip);
   res.json({ ok: true });
@@ -296,48 +318,25 @@ app.post('/password/reset/check', async (req, res) => {
     res.status(401).json({ error: 'wrong code' });
     return;
   }
-  // the journal is ciphertext: opening it takes the recovery code, which only the teacher has
-  res.json({ journal: result });
+  res.json({ ok: true });
 });
 
 app.post('/password/reset', async (req, res) => {
   const ip = clientIpFromReq(req);
   if (isLockedOut(resetAttempts, ip)) { res.status(429).json({ error: 'too many attempts' }); return; }
-  const { email, code, newAuthKey, journal } = req.body ?? {};
-  const journalOk = journal === null || (Number.isInteger(journal?.version) && isJournalData(journal?.data));
-  if (!isEmail(email) || !isResetCode(code) || !isAuthKey(newAuthKey) || !journalOk) {
-    res.status(400).json({ error: 'email, code, newAuthKey and journal are required' });
+  const { email, code, newAuthKey } = req.body ?? {};
+  if (!isEmail(email) || !isResetCode(code) || !isAuthKey(newAuthKey)) {
+    res.status(400).json({ error: 'email, code and newAuthKey are required' });
     return;
   }
-  const result = await finishPasswordReset(email, code, newAuthKey, journal).catch(e => { console.error('password reset:', e); return null; });
+  const result = await finishPasswordReset(email, code, newAuthKey).catch(e => { console.error('password reset:', e); return null; });
   if (result === 'wrong code') {
     recordFailedAttempt(resetAttempts, ip);
     res.status(401).json({ error: 'wrong code' });
     return;
   }
-  if (result === 'conflict') { res.status(409).json({ error: 'journal has changed' }); return; }
   if (result === null) { res.status(500).json({ error: 'failed to reset the password' }); return; }
   clearAttempts(resetAttempts, ip);
-  res.json({ ok: true });
-});
-
-// A journal is encrypted by the password as typed: a typo there would lock it for good
-app.post('/password/check', requireAuth, async (req: AuthedRequest, res) => {
-  const ip = clientIpFromReq(req);
-  if (isLockedOut(loginAttempts, ip)) {
-    res.status(429).json({ error: 'too many attempts' });
-    return;
-  }
-  const { authKey } = req.body ?? {};
-  if (!isAuthKey(authKey)) { res.status(400).json({ error: 'authKey is required' }); return; }
-  const ok = await checkPassword(req.teacherId!, authKey).catch(() => null);
-  if (ok === null) { res.status(500).json({ error: 'failed to check password' }); return; }
-  if (!ok) {
-    recordFailedAttempt(loginAttempts, ip);
-    res.status(401).json({ error: 'wrong password' });
-    return;
-  }
-  clearAttempts(loginAttempts, ip);
   res.json({ ok: true });
 });
 

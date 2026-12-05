@@ -1,5 +1,5 @@
 // How the teacher looks to students: a name to call them by, and a photo or a picture from the
-// avatar set. Kept in this browser and, once saved there, in the encrypted profile; in a lesson it goes to the
+// avatar set. Kept in this browser and in the teacher's names file; in a lesson it goes to the
 // students through the server's memory only, like the video does.
 import { useSyncExternalStore } from 'react';
 import { AVATARS, setTeacherLook, TEACHER_TITLE_MAX } from './avatars';
@@ -50,14 +50,9 @@ export function setTeacherProfile(next: TeacherProfile) {
   listeners.forEach(l => l());
 }
 
-/** The profile's copy always replaces this browser's; this browser's goes there only when saved */
-export function adoptTeacherProfile(fromJournal: unknown) {
-  setTeacherProfile(clean(fromJournal));
-}
-
-export function sameProfile(a: TeacherProfile | undefined, b: TeacherProfile | undefined): boolean {
-  const key = (p?: TeacherProfile) => JSON.stringify(clean(p));
-  return key(a) === key(b);
+/** From a names file: replaces this browser's */
+export function adoptTeacherProfile(fromFile: unknown) {
+  setTeacherProfile(clean(fromFile));
 }
 
 /** What students get: name and photo (a set picture goes as the avatar id, like a student's) */

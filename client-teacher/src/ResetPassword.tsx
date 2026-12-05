@@ -1,11 +1,8 @@
-// A forgotten password: a code comes by mail, then a new password. The profile is kept only with
-// the recovery code; without it the profile is dropped (the teacher says so explicitly).
+// A forgotten password: a code comes by mail, then a new password. The journal isn't tied to the
+// password, so it stays as it was.
 import { useEffect, useState } from 'react';
 import type { CSSProperties } from 'react';
-import {
-  JournalConflict, TooManyAttempts, WrongCode, WrongRecoveryCode, checkResetCode, requestPasswordReset, resetPassword,
-} from './journal';
-import type { ResetJournal } from './journal';
+import { TooManyAttempts, WrongCode, checkResetCode, requestPasswordReset, resetPassword } from './journal';
 import { logIn, type Teacher } from './login';
 import { MIN_PASSWORD_LENGTH, passwordProblem } from './passwordStrength';
 import { PasswordInput } from './PasswordInput';
@@ -26,17 +23,13 @@ export function ResetPassword({ initialEmail, inputStyle, buttonStyle, onBack, o
   inputStyle: CSSProperties;
   buttonStyle: CSSProperties;
   onBack: () => void;
-  onLogin: (teacher: Teacher, token: string, wrapKey: CryptoKey) => void;
+  onLogin: (teacher: Teacher, token: string) => void;
 }) {
   const [step, setStep] = useState<'email' | 'code' | 'password'>('email');
   const [email, setEmail] = useState(initialEmail);
   const [code, setCode] = useState('');
-  const [journal, setJournal] = useState<ResetJournal | null>(null);
-  const [hasRecovery, setHasRecovery] = useState(false);
   const [password, setPassword] = useState('');
   const [repeat, setRepeat] = useState('');
-  const [recovery, setRecovery] = useState('');
-  const [dropProfile, setDropProfile] = useState(false);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [sentAt, setSentAt] = useState(0);
@@ -68,30 +61,18 @@ export function ResetPassword({ initialEmail, inputStyle, buttonStyle, onBack, o
   }, 'Не получилось отправить письмо. Попробуйте позже');
 
   const check = () => run(async () => {
-    const result = await checkResetCode(email, code.trim());
-    setJournal(result.journal);
-    setHasRecovery(result.hasRecovery);
+    await checkResetCode(email, code.trim());
     setStep('password');
   }, 'Не удалось проверить код');
 
   async function finish() {
     if (password !== repeat) { setError('Пароли не совпадают'); return; }
-    if (journal && !recovery.trim() && !dropProfile) {
-      setError(hasRecovery ? 'Введите код восстановления или отметьте, что профиль можно удалить' : 'Отметьте, что профиль можно удалить');
-      return;
-    }
     await run(async () => {
       const problem = await passwordProblem(password, email);
       if (problem) { setError(problem); return; }
-      try {
-        await resetPassword(email, code.trim(), password, journal && recovery.trim() ? recovery : null, journal);
-      } catch (e) {
-        if (e instanceof WrongRecoveryCode) { setError('Код восстановления не подходит. Проверьте его ещё раз'); return; }
-        if (e instanceof JournalConflict) { setError('Профиль только что изменился. Начните заново'); setStep('email'); return; }
-        throw e;
-      }
+      await resetPassword(email, code.trim(), password);
       const result = await logIn(email, password);
-      if (result.ok) onLogin(result.teacher, result.token, result.wrapKey);
+      if (result.ok) onLogin(result.teacher, result.token);
       else onBack(); // the password is set; logging in just failed for now
     }, 'Не удалось сменить пароль');
   }
@@ -133,25 +114,6 @@ export function ResetPassword({ initialEmail, inputStyle, buttonStyle, onBack, o
           autoComplete="new-password" style={inputStyle} />
         <PasswordInput data-testid="reset-repeat" value={repeat} onChange={e => setRepeat(e.target.value)} placeholder="Новый пароль ещё раз"
           autoComplete="new-password" style={inputStyle} />
-        {journal && hasRecovery && (<>
-          <div style={hint}>
-            Профиль (журналы классов, имя и фото) зашифрован старым паролем. Чтобы его сохранить, введите код восстановления — его показывали при создании профиля.
-          </div>
-          <input data-testid="reset-recovery" value={recovery} onChange={e => { setRecovery(e.target.value); setDropProfile(false); }}
-            placeholder="Код восстановления" autoCapitalize="characters" autoComplete="off" spellCheck={false}
-            style={{ ...inputStyle, fontFamily: 'monospace', fontSize: 14 }} />
-        </>)}
-        {journal && !hasRecovery && (
-          <div style={{ ...hint, color: '#c0392b' }}>
-            Профиль (журналы классов, имя и фото) зашифрован старым паролем, а кода восстановления у него не было. С новым паролем профиль не открыть — он будет удалён.
-          </div>
-        )}
-        {journal && !recovery.trim() && (
-          <label style={{ display: 'flex', gap: 8, alignItems: 'flex-start', fontSize: 13, color: '#333', textAlign: 'left' }}>
-            <input data-testid="reset-drop" type="checkbox" checked={dropProfile} onChange={e => setDropProfile(e.target.checked)} />
-            {hasRecovery ? 'Кода нет — удалить профиль и начать заново' : 'Понятно, удалить профиль'}
-          </label>
-        )}
         {error && <div style={errorText}>{error}</div>}
         <button data-testid="reset-finish" onClick={finish} disabled={busy || !password || !repeat} style={buttonStyle}>
           {busy ? 'Меняем…' : 'Сменить пароль и войти'}

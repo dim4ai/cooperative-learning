@@ -20,7 +20,7 @@ import { StartLessonDialog } from './StartLessonDialog';
 import { JournalDialog } from './JournalDialog';
 import { PasswordInput } from './PasswordInput';
 import { StudentName, StudentNames, useStudentName } from './studentNames';
-import { forgetJournal, loadJournal, lockJournal, seatPlanOf, updateJournal, useJournal } from './journal';
+import { forgetJournal, loadJournal, seatPlanOf, updateJournal, useJournal } from './journal';
 import { logIn, type Teacher } from './login';
 import { ResetPassword } from './ResetPassword';
 import { RecordButton, RecordingFinished } from './RecordingUI';
@@ -28,7 +28,6 @@ import { LessonMenu, NewTaskDialog, TaskMenu } from './TopMenu';
 import { StageTimer, type TimerState } from './StageTimer';
 import { useRecording } from './recording';
 import { setRecordingNames, stopRecording } from './recording';
-import { adoptTeacherProfile } from './teacherProfile';
 import { LocalMediaSync, loadMediaPrefs, saveMediaPrefs, captureOptions } from './mediaCheck';
 import type { MediaPrefs } from './mediaCheck';
 import { playStageBeep } from './beep';
@@ -310,7 +309,6 @@ const tabStyle = (on: boolean): CSSProperties => ({
 const GROUP_GAP = 24; // between groups of controls in the sidebar
 const CLASS_KEY = 'journalClass'; // a random id, tells nothing about the class
 const DEMO_KEY = 'demoLesson'; // the running demo lesson: a page reload comes back to it
-const JOURNAL_IDLE_MS = (Number(import.meta.env.VITE_JOURNAL_IDLE_MINUTES) || 60) * 60 * 1000;
 
 function loadSavedTeacher(): Teacher | null {
   try {
@@ -353,7 +351,7 @@ const formButtonStyle: CSSProperties = {
   background: '#4a90e2', color: '#fff', cursor: 'pointer', width: 240,
 };
 
-function LoginForm({ onLogin, onDemo }: { onLogin: (teacher: Teacher, token: string, wrapKey: CryptoKey) => void; onDemo: () => void }) {
+function LoginForm({ onLogin, onDemo }: { onLogin: (teacher: Teacher, token: string) => void; onDemo: () => void }) {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
@@ -370,7 +368,7 @@ function LoginForm({ onLogin, onDemo }: { onLogin: (teacher: Teacher, token: str
         setError(result.error === 'tooMany' ? 'Слишком много попыток — подождите минуту и попробуйте снова' : 'Неверный email или пароль');
         return;
       }
-      onLogin(result.teacher, result.token, result.wrapKey);
+      onLogin(result.teacher, result.token);
     } catch {
       setError('Не удалось подключиться к серверу');
     } finally {
@@ -445,10 +443,8 @@ function StudentTile({ name: identity, color }: { name: string; color?: string }
 }
 
 function journalLabel(status: ReturnType<typeof useJournal>['status'], className?: string): string {
-  if (status === 'locked') return '🔒 Открыть профиль';
-  if (status === 'none') return '👤 Создать профиль';
   if (status === 'open') return className ? `📒 Журнал: ${className}` : '📒 Выбрать журнал класса';
-  return '👤 Профиль';
+  return '📒 Журнал';
 }
 
 export default function App() {
@@ -506,35 +502,18 @@ export default function App() {
   }
   const currentClass = journal.data?.classes.find(c => c.id === classId) ?? null;
 
-  // The profile's name and photo, once it opens, replace what this browser had
-  const journalProfile = journal.status === 'open' ? journal.data?.profile : undefined;
-  useEffect(() => {
-    if (journalProfile) adoptTeacherProfile(journalProfile);
-  }, [journalProfile]);
   const [studentUuids, setStudentUuids] = useState<Record<string, string>>({});
   const [teacherNames, setTeacherNames] = useState<Record<string, string>>({});
   const [entry, setEntry] = useState<{ roomCode: string; joinCode: string; closed: boolean } | null>(null);
 
-  // After a page reload there's a token but no key: the journal stays locked until asked for
+  // After a page reload: the token is kept, the journal comes again
   useEffect(() => {
-    if (token && journal.status === 'loading') loadJournal(token);
+    if (token && teacher && journal.status === 'loading') loadJournal(token, teacher.id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Idle: the key leaves memory. Never during a lesson — the journal shows who is who there.
-  const inLesson = !!lessonCode;
-  useEffect(() => {
-    if (inLesson) return;
-    let last = Date.now();
-    const touch = () => { last = Date.now(); };
-    const events = ['pointerdown', 'keydown'] as const;
-    events.forEach(e => window.addEventListener(e, touch));
-    const timer = setInterval(() => { if (Date.now() - last > JOURNAL_IDLE_MS) lockJournal(); }, 30_000);
-    return () => { events.forEach(e => window.removeEventListener(e, touch)); clearInterval(timer); };
-  }, [inLesson]);
-
   // The class's saved seating goes to the server: who sits where, without names
-  // (a locked journal says nothing: the server keeps the plan it has)
+  // (until the journal is loaded it says nothing: the server keeps the plan it has)
   const planJson = journal.status === 'open' ? JSON.stringify(currentClass ? seatPlanOf(currentClass) : { seats: {} }) : '';
   const [joins, setJoins] = useState(0); // the server is ready for the plan after each (re)join
   useEffect(() => {
@@ -662,12 +641,12 @@ export default function App() {
   }
 
   if (!lessonCode && (!teacher || !token)) {
-    return <><HomeLink /><LoginForm onDemo={() => setDemoScreen('book')} onLogin={(t, tok, wrapKey) => {
+    return <><HomeLink /><LoginForm onDemo={() => setDemoScreen('book')} onLogin={(t, tok) => {
       localStorage.setItem(TEACHER_KEY, JSON.stringify(t));
       localStorage.setItem(TOKEN_KEY, tok);
       setTeacher(t);
       setToken(tok);
-      loadJournal(tok, wrapKey);
+      loadJournal(tok, t.id);
     }} /></>;
   }
 
@@ -677,7 +656,7 @@ export default function App() {
       <MediaSetup token={token!} initial={media} error={lessonError} onUnauthorized={logout}
         onJoin={(code, p) => { setMedia(p); setLessonErrorState(''); setLessonCodeReady(code); }}
         journalLabel={journalLabel(journal.status, currentClass?.name)} onJournal={() => setJournalOpen(true)} onLogout={logout}
-        classCode={currentClass?.lastCode} profileLocked={journal.status === 'locked'} />
+        classCode={currentClass?.lastCode} />
       {journalOpen && <JournalDialog email={teacher!.email} classId={classId} onClassId={setClassId} onClose={() => setJournalOpen(false)} />}
       <RecordingFinished />
     </>);
@@ -753,7 +732,7 @@ export default function App() {
 
         {!demo && state.stage === 'waiting' && <button data-testid="journal-open" onClick={() => setJournalOpen(true)} style={{
           marginTop: GROUP_GAP, padding: '6px', borderRadius: 6, border: '1px solid #c9b99c', cursor: 'pointer',
-          background: '#fff', color: journal.status === 'locked' ? '#b07800' : '#222', fontSize: 12, textAlign: 'center',
+          background: '#fff', color: '#222', fontSize: 12, textAlign: 'center',
         }}>
           {journalLabel(journal.status, currentClass?.name)}{notInJournal > 0 && <><br />новых: {notInJournal}</>}
         </button>}

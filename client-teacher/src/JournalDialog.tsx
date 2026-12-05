@@ -1,13 +1,11 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
 import {
-  JournalConflict, WeakPassword, WrongPassword, changePassword, createJournal, newId, newRecoveryCode, unlockJournal, updateJournal, useJournal,
+  BadNamesFile, TooManyAttempts, WrongPassword, changePassword, exportNames, importNames, newId, removeNamesHere, updateJournal, useJournal,
 } from './journal';
 import type { JournalClass, JournalStudent } from './journal';
 import { MIN_PASSWORD_LENGTH, passwordProblem } from './passwordStrength';
 import { PasswordInput } from './PasswordInput';
-
-const FORGOT_WARNING = 'В профиле — журналы классов, ваше имя и фото для учеников. Он зашифрован вашим паролем, и прочитать его можете только вы. Забытый пароль можно сменить по письму, но профиль тогда откроется только кодом восстановления — мы покажем его сразу после создания.';
 
 /** Someone in the lesson now, as the journal needs them */
 export interface LessonStudent { name: string; uuid: string | null; seat: string | null }
@@ -19,10 +17,8 @@ export function JournalDialog({ email, classId, onClassId, lesson, onClose }: {
   lesson?: { students: LessonStudent[]; capacity: number };
   onClose: () => void;
 }) {
-  const { status, data, saveError, hasRecovery } = useJournal();
+  const { status, data, saveError } = useJournal();
   const [passwordOpen, setPasswordOpen] = useState(false);
-  // shown once, right after it's made: the profile waits until the teacher has it written down
-  const [recoveryCode, setRecoveryCode] = useState<string | null>(null);
   // Looking through classes changes nothing: the class (and its seat plan) applies on «Выбрать»
   const [draftId, setDraftId] = useState(classId);
   return (
@@ -30,91 +26,28 @@ export function JournalDialog({ email, classId, onClassId, lesson, onClose }: {
       position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.5)', zIndex: 1000,
       display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16,
     }}>
-      <div role="dialog" aria-label="Профиль" data-testid="journal" onClick={e => e.stopPropagation()} style={{
+      <div role="dialog" aria-label="Журнал" data-testid="journal" onClick={e => e.stopPropagation()} style={{
         background: '#fff', color: '#222', borderRadius: 10, padding: 20, width: 460, maxWidth: '100%', maxHeight: '90vh',
         overflow: 'auto', boxSizing: 'border-box', display: 'flex', flexDirection: 'column', gap: 12, fontFamily: 'sans-serif',
       }}>
         <div style={{ display: 'flex', alignItems: 'center' }}>
-          <h3 style={{ margin: 0, flex: 1 }}>Профиль</h3>
+          <h3 style={{ margin: 0, flex: 1 }}>Журнал</h3>
           <button onClick={onClose} aria-label="Закрыть" style={{ ...plainBtn, fontSize: 18 }}>✕</button>
         </div>
-        {recoveryCode ? <RecoveryCodeView code={recoveryCode} onDone={() => setRecoveryCode(null)} /> : (<>
         {status === 'loading' && <div style={hint}>Загружаем…</div>}
-        {status === 'unavailable' && <div style={errorText}>Профиль сейчас недоступен. Проверьте связь и обновите страницу</div>}
-        {status === 'none' && <CreateJournal email={email} onChangePassword={() => setPasswordOpen(true)} onCreated={setRecoveryCode} />}
-        {status === 'locked' && <Unlock email={email} />}
+        {status === 'unavailable' && <div style={errorText}>Журнал сейчас недоступен. Проверьте связь и обновите страницу</div>}
         {status === 'open' && data && <Classes classes={data.classes} classId={draftId} onClassId={setDraftId} lesson={lesson} />}
         {saveError && <div style={errorText}>{saveError}</div>}
-        {(status === 'none' || status === 'open') && (passwordOpen
-          ? <ChangePassword email={email} onDone={() => setPasswordOpen(false)} />
-          : <button onClick={() => setPasswordOpen(true)} style={{ ...plainBtn, alignSelf: 'flex-start' }}>Сменить пароль</button>)}
-        {status === 'open' && <RecoverySection hasRecovery={hasRecovery} onMade={setRecoveryCode} />}
         {status === 'open' && data && (
           <button data-testid="journal-choose" onClick={() => { onClassId(draftId); onClose(); }} style={mainBtn}>Выбрать</button>
         )}
-        </>)}
+        {status === 'open' && <NamesSection />}
+        {passwordOpen
+          ? <ChangePassword email={email} onDone={() => setPasswordOpen(false)} />
+          : <button onClick={() => setPasswordOpen(true)} style={{ ...plainBtn, alignSelf: 'flex-start' }}>Сменить пароль</button>}
       </div>
     </div>
   );
-}
-
-function CreateJournal({ email, onChangePassword, onCreated }: { email: string; onChangePassword: () => void; onCreated: (code: string) => void }) {
-  const [password, setPassword] = useState('');
-  const [error, setError] = useState('');
-  const [weak, setWeak] = useState(false);
-  const [busy, setBusy] = useState(false);
-
-  async function create() {
-    setBusy(true);
-    setError('');
-    setWeak(false);
-    try {
-      onCreated(await createJournal(email, password, async () => {
-        const problem = await passwordProblem(password, email);
-        if (problem) throw new WeakPassword(problem);
-      }));
-    } catch (e) {
-      if (e instanceof WeakPassword) { setError(`${e.message}. Сначала смените пароль`); setWeak(true); }
-      else setError(e instanceof WrongPassword ? 'Неверный пароль: нужен тот же, с которым вы входите' : 'Не удалось создать профиль');
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  return (<>
-    <div style={hint}>{FORGOT_WARNING}</div>
-    <PasswordInput value={password} onChange={e => setPassword(e.target.value)} placeholder="Ваш пароль"
-      autoComplete="current-password" onKeyDown={e => { if (e.key === 'Enter' && password) create(); }} style={input} />
-    {error && <div style={errorText}>{error}</div>}
-    {weak && <button onClick={onChangePassword} style={{ ...plainBtn, alignSelf: 'flex-start', color: '#4a90e2' }}>Сменить пароль</button>}
-    <button onClick={create} disabled={busy || !password} style={mainBtn}>{busy ? 'Создаём…' : 'Создать профиль'}</button>
-  </>);
-}
-
-function Unlock({ email }: { email: string }) {
-  const [password, setPassword] = useState('');
-  const [error, setError] = useState('');
-  const [busy, setBusy] = useState(false);
-
-  async function open() {
-    setBusy(true);
-    setError('');
-    try {
-      await unlockJournal(email, password);
-    } catch (e) {
-      setError(e instanceof WrongPassword ? 'Неверный пароль' : 'Не удалось открыть профиль');
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  return (<>
-    <div style={hint}>Профиль закрыт: после обновления страницы или долгого простоя нужен пароль.</div>
-    <PasswordInput value={password} onChange={e => setPassword(e.target.value)} placeholder="Ваш пароль"
-      autoComplete="current-password" onKeyDown={e => { if (e.key === 'Enter' && password) open(); }} style={input} />
-    {error && <div style={errorText}>{error}</div>}
-    <button onClick={open} disabled={busy || !password} style={mainBtn}>{busy ? 'Открываем…' : 'Открыть профиль'}</button>
-  </>);
 }
 
 function ChangePassword({ email, onDone }: { email: string; onDone: () => void }) {
@@ -135,7 +68,7 @@ function ChangePassword({ email, onDone }: { email: string; onDone: () => void }
       onDone();
     } catch (e) {
       setError(e instanceof WrongPassword ? 'Неверный текущий пароль'
-        : e instanceof JournalConflict ? 'Профиль изменён в другом окне. Обновите страницу и повторите'
+        : e instanceof TooManyAttempts ? 'Слишком много попыток — подождите минуту'
         : 'Не удалось сменить пароль');
     } finally {
       setBusy(false);
@@ -159,79 +92,62 @@ function ChangePassword({ email, onDone }: { email: string; onDone: () => void }
   );
 }
 
-function RecoveryCodeView({ code, onDone }: { code: string; onDone: () => void }) {
-  const [saved, setSaved] = useState(false);
-  const [copied, setCopied] = useState(false);
-  const copy = async () => {
-    try { await navigator.clipboard.writeText(code); setCopied(true); } catch { /* the code is on screen anyway */ }
-  };
-  const download = () => {
-    const text = `Код восстановления профиля co-learn\n\n${code}\n\nОн нужен, чтобы сохранить профиль, если вы забудете пароль. Храните его отдельно от пароля.\n`;
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(new Blob([text], { type: 'text/plain;charset=utf-8' }));
-    a.download = 'co-learn-код-восстановления.txt';
-    a.click();
-    URL.revokeObjectURL(a.href);
-  };
-  return (<>
-    <strong style={{ fontSize: 15 }}>Код восстановления</strong>
-    <div style={{ ...hint, fontSize: 13, color: '#555' }}>
-      Если забудете пароль, его можно сменить по письму, а профиль откроется только с этим кодом. Мы его не храним и показать ещё раз не сможем. Запишите его или сохраните файлом.
-    </div>
-    <div data-testid="recovery-code" style={{
-      fontFamily: 'monospace', fontSize: 17, textAlign: 'center', padding: 12, borderRadius: 6, background: '#f4f1ea',
-      letterSpacing: 1, wordBreak: 'break-all', userSelect: 'all',
-    }}>{code}</div>
-    <div style={{ display: 'flex', gap: 8 }}>
-      <button onClick={copy} style={{ ...smallBtn, flex: 1, background: '#fff', color: '#4a90e2', border: '1px solid #4a90e2' }}>{copied ? 'Скопировано' : 'Скопировать'}</button>
-      <button onClick={download} style={{ ...smallBtn, flex: 1, background: '#fff', color: '#4a90e2', border: '1px solid #4a90e2' }}>Сохранить файлом</button>
-    </div>
-    <label style={{ ...row, fontSize: 13 }}>
-      <input data-testid="recovery-saved" type="checkbox" checked={saved} onChange={e => setSaved(e.target.checked)} />
-      Я сохранил(а) код
-    </label>
-    <button data-testid="recovery-done" onClick={onDone} disabled={!saved} style={{ ...mainBtn, opacity: saved ? 1 : 0.5 }}>Готово</button>
-  </>);
-}
-
-function RecoverySection({ hasRecovery, onMade }: { hasRecovery: boolean; onMade: (code: string) => void }) {
-  const [confirming, setConfirming] = useState(false);
-  const [busy, setBusy] = useState(false);
+/** The names live in this browser only; the file carries them to another computer and keeps them safe */
+function NamesSection() {
+  const { namesUnsaved, namesMissing } = useJournal();
+  const fileInput = useRef<HTMLInputElement>(null);
+  const [message, setMessage] = useState('');
   const [error, setError] = useState('');
-  async function make() {
-    setBusy(true);
+  const [confirmRemove, setConfirmRemove] = useState(false);
+
+  async function load(file: File | undefined) {
+    if (!file) return;
+    setMessage('');
     setError('');
     try {
-      onMade(await newRecoveryCode());
-      setConfirming(false);
-    } catch {
-      setError('Не удалось создать код. Попробуйте ещё раз');
-    } finally {
-      setBusy(false);
+      const found = await importNames(file);
+      setMessage(found > 0 ? `Имена загружены: ${found}` : 'Имена загружены');
+    } catch (e) {
+      setError(e instanceof BadNamesFile ? 'Это не файл с именами из журнала' : 'Не удалось прочитать файл');
     }
   }
-  if (!hasRecovery) {
-    return (
-      <div data-testid="recovery-missing" style={{ display: 'flex', flexDirection: 'column', gap: 6, padding: 10, borderRadius: 6, background: '#fdf0e6' }}>
-        <div style={{ fontSize: 13, color: '#8a4b14' }}>Нет кода восстановления: если забудете пароль, профиль пропадёт.</div>
-        {error && <div style={errorText}>{error}</div>}
-        <button data-testid="recovery-make" onClick={make} disabled={busy} style={{ ...smallBtn, alignSelf: 'flex-start' }}>
-          {busy ? 'Создаём…' : 'Создать код восстановления'}
-        </button>
-      </div>
-    );
-  }
-  if (!confirming) {
-    return <button data-testid="recovery-renew" onClick={() => setConfirming(true)} style={{ ...plainBtn, alignSelf: 'flex-start' }}>Новый код восстановления</button>;
-  }
+
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-      <div style={{ fontSize: 13, color: '#555' }}>Старый код перестанет работать. Создать новый?</div>
-      {error && <div style={errorText}>{error}</div>}
-      <div style={{ display: 'flex', gap: 8 }}>
-        <button data-testid="recovery-renew-yes" onClick={make} disabled={busy} style={smallBtn}>{busy ? 'Создаём…' : 'Создать'}</button>
-        <button onClick={() => setConfirming(false)} style={plainBtn}>Отмена</button>
+    <div data-testid="journal-names" style={{ display: 'flex', flexDirection: 'column', gap: 6, borderTop: '1px solid #eee', paddingTop: 12 }}>
+      <strong style={{ fontSize: 14 }}>Имена</strong>
+      <div style={hint}>
+        Имена учеников и классов хранятся только на этом компьютере, на сайте — одни номера. Чтобы открыть журнал с именами на другом компьютере или не потерять их при очистке браузера, сохраните их в файл.
       </div>
+      {namesMissing > 0 && (
+        <div data-testid="names-missing" style={{ fontSize: 13, color: '#8a4b14', background: '#fdf0e6', padding: 8, borderRadius: 6 }}>
+          На этом компьютере нет имён — классы и ученики показаны номерами. Загрузите файл с именами.
+        </div>
+      )}
+      {namesUnsaved && (
+        <div data-testid="names-unsaved" style={{ fontSize: 13, color: '#8a4b14' }}>Имена изменились и ещё не сохранены в файл.</div>
+      )}
+      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+        <button data-testid="names-export" onClick={() => { setMessage(''); setError(''); exportNames(); }}
+          style={{ ...smallBtn, background: '#fff', color: '#4a90e2', border: '1px solid #4a90e2' }}>Сохранить в файл</button>
+        <button data-testid="names-import" onClick={() => fileInput.current?.click()}
+          style={{ ...smallBtn, background: '#fff', color: '#4a90e2', border: '1px solid #4a90e2' }}>Загрузить из файла</button>
+        <input ref={fileInput} data-testid="names-file" type="file" accept=".json,application/json" style={{ display: 'none' }}
+          onChange={e => { load(e.target.files?.[0]); e.target.value = ''; }} />
+      </div>
+      {message && <div style={{ fontSize: 13, color: '#27ae60' }}>{message}</div>}
+      {error && <div style={errorText}>{error}</div>}
+      {confirmRemove
+        ? <div style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: 13 }}>
+            <div>Имена исчезнут с этого компьютера{namesUnsaved ? ', а последние изменения не сохранены в файл' : ''}. Номера и рассадка останутся.</div>
+            <div style={{ display: 'flex', gap: 8 }}>
+              <button data-testid="names-remove-yes" onClick={() => { removeNamesHere(); setConfirmRemove(false); setMessage(''); }}
+                style={{ ...smallBtn, background: '#e74c3c' }}>Убрать</button>
+              <button onClick={() => setConfirmRemove(false)} style={plainBtn}>Отмена</button>
+            </div>
+          </div>
+        : <button data-testid="names-remove" onClick={() => setConfirmRemove(true)} style={{ ...plainBtn, alignSelf: 'flex-start' }}>
+            Убрать имена с этого компьютера
+          </button>}
     </div>
   );
 }

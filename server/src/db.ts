@@ -19,8 +19,7 @@ export interface Teacher {
 }
 
 // The browser turns the password into an auth key (PBKDF2, then HKDF — journalCrypto.ts in
-// client-teacher) and only that key comes here; another key from the same password opens the
-// journal, and the server never sees either the password or that one. The auth key is already
+// client-teacher) and only that key comes here: the server never sees the password. The auth key is already
 // 256 random-looking bits, so bcrypt adds little: the protection against guessing is PBKDF2.
 const BCRYPT_COST = 12;
 const AUTH_V2 = 'v2:'; // password_hash prefix: bcrypt of the auth key; without it — of the password itself
@@ -158,7 +157,8 @@ export async function migrate(): Promise<void> {
     console.error('!!! DB migration failed (demo lessons are off):', e);
   }
   try {
-    await pool.query(`CREATE TABLE IF NOT EXISTS teacher_journals (
+    // No names here: classes and students are numbers, the names stay with the teacher
+    await pool.query(`CREATE TABLE IF NOT EXISTS teacher_classes (
       teacher_id int PRIMARY KEY REFERENCES teachers(id) ON DELETE CASCADE,
       version int NOT NULL,
       data text NOT NULL,
@@ -369,39 +369,32 @@ export async function cleanupDemoLogs(): Promise<void> {
 }
 
 // ---------- teacher's journal ----------
-// `data` is ciphertext made in the teacher's browser: the server can't read it, it only keeps it.
+// Only numbers: classes and students by number, who sits where, which students' browsers are whose.
+// The names that go with the numbers stay in the teacher's browser (index.ts checks there's no text).
 // A write says which version it was made from, so a stale tab can't overwrite newer data.
 
 export interface JournalRecord { version: number; data: string }
 
 export async function getJournal(teacherId: number): Promise<JournalRecord | null> {
-  const { rows } = await pool.query('SELECT version, data FROM teacher_journals WHERE teacher_id = $1', [teacherId]);
+  const { rows } = await pool.query('SELECT version, data FROM teacher_classes WHERE teacher_id = $1', [teacherId]);
   return rows[0] ?? null;
 }
 
 /** New version number, or null if the journal has changed since `baseVersion` (0 — there was none) */
 export async function saveJournal(teacherId: number, baseVersion: number, data: string): Promise<number | null> {
   const { rows } = await pool.query(
-    `INSERT INTO teacher_journals (teacher_id, version, data) VALUES ($1, 1, $3)
-     ON CONFLICT (teacher_id) DO UPDATE SET version = teacher_journals.version + 1, data = $3, updated_at = now()
-       WHERE teacher_journals.version = $2
+    `INSERT INTO teacher_classes (teacher_id, version, data) VALUES ($1, 1, $3)
+     ON CONFLICT (teacher_id) DO UPDATE SET version = teacher_classes.version + 1, data = $3, updated_at = now()
+       WHERE teacher_classes.version = $2
      RETURNING version`,
     [teacherId, baseVersion, data]
   );
   return rows[0]?.version ?? null;
 }
 
-/** The journal's key is wrapped by the password, so the new hash and the rewrapped journal go in together */
-/** Is this the teacher's password? For actions that are final when it's mistyped */
-export async function checkPassword(teacherId: number, authKey: string): Promise<boolean> {
-  const { rows } = await pool.query('SELECT password_hash FROM teachers WHERE id = $1', [teacherId]);
-  const stored: string | undefined = rows[0]?.password_hash;
-  return !!stored?.startsWith(AUTH_V2) && bcrypt.compare(authKey, stored.slice(AUTH_V2.length));
-}
-
 export async function changePassword(
-  teacherId: number, currentAuthKey: string, newAuthKey: string, journal: JournalRecord | null,
-): Promise<'ok' | 'wrong password' | 'conflict'> {
+  teacherId: number, currentAuthKey: string, newAuthKey: string,
+): Promise<'ok' | 'wrong password'> {
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
@@ -410,16 +403,6 @@ export async function changePassword(
     if (!stored?.startsWith(AUTH_V2) || !await bcrypt.compare(currentAuthKey, stored.slice(AUTH_V2.length))) {
       await client.query('ROLLBACK');
       return 'wrong password';
-    }
-    if (hasJournal) {
-      const { rows: current } = await client.query('SELECT version FROM teacher_journals WHERE teacher_id = $1 FOR UPDATE', [teacherId]);
-      if ((current[0]?.version ?? null) !== (journal?.version ?? null)) {
-        await client.query('ROLLBACK');
-        return 'conflict';
-      }
-      if (journal) {
-        await client.query('UPDATE teacher_journals SET version = version + 1, data = $1, updated_at = now() WHERE teacher_id = $2', [journal.data, teacherId]);
-      }
     }
     await client.query('UPDATE teachers SET password_hash = $1 WHERE id = $2', [await hashAuthKey(newAuthKey), teacherId]);
     await client.query('COMMIT');
@@ -435,8 +418,7 @@ export async function changePassword(
 // ---------- forgotten password ----------
 // A code goes by mail; only its hash is kept here. It lives RESET_CODE_MINUTES, survives
 // RESET_MAX_ATTEMPTS wrong guesses, and a new one can't be asked for more often than once a minute.
-// The new password comes as a new auth key; the journal, if the teacher kept the recovery code,
-// comes rewrapped by the browser, otherwise it's dropped — nobody could open it any more.
+// The new password comes as a new auth key; the journal isn't tied to the password and stays as it is.
 
 const RESET_CODE_MINUTES = 15;
 const RESET_MAX_ATTEMPTS = 5;
@@ -479,16 +461,15 @@ async function checkResetCode(q: Pick<Pool, 'query'>, email: string, code: strin
   return { teacherId: row.teacher_id };
 }
 
-/** Before the new password: is the code right, and what journal is there to keep */
-export async function peekPasswordReset(email: string, code: string): Promise<JournalRecord | null | 'wrong code'> {
+/** Before the new password: is the code right */
+export async function peekPasswordReset(email: string, code: string): Promise<'ok' | 'wrong code'> {
   const check = await checkResetCode(pool, email, code);
-  if (check === 'wrong code') return check;
-  return hasJournal ? getJournal(check.teacherId) : null;
+  return check === 'wrong code' ? check : 'ok';
 }
 
 export async function finishPasswordReset(
-  email: string, code: string, newAuthKey: string, journal: JournalRecord | null,
-): Promise<'ok' | 'wrong code' | 'conflict'> {
+  email: string, code: string, newAuthKey: string,
+): Promise<'ok' | 'wrong code'> {
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
@@ -498,16 +479,6 @@ export async function finishPasswordReset(
       return check;
     }
     const { teacherId } = check;
-    if (hasJournal) {
-      const { rows: current } = await client.query('SELECT version FROM teacher_journals WHERE teacher_id = $1 FOR UPDATE', [teacherId]);
-      const version: number | null = current[0]?.version ?? null;
-      if (journal) {
-        if (version !== journal.version) { await client.query('ROLLBACK'); return 'conflict'; }
-        await client.query('UPDATE teacher_journals SET version = version + 1, data = $1, updated_at = now() WHERE teacher_id = $2', [journal.data, teacherId]);
-      } else if (version !== null) {
-        await client.query('DELETE FROM teacher_journals WHERE teacher_id = $1', [teacherId]);
-      }
-    }
     // a new session version: whoever is logged in with the old password is logged out
     await client.query('UPDATE teachers SET password_hash = $1, session_version = session_version + 1 WHERE id = $2',
       [await hashAuthKey(newAuthKey), teacherId]);
