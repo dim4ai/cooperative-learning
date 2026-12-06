@@ -103,6 +103,8 @@
     padding: 0.25em 0.6em; border-radius: 3px;
   }
   .write-us{ margin-top: 3.2rem; max-width: 30rem; text-align: center; }
+  .privacy-link{ margin-top: .6rem; max-width: 30rem; text-align: center; font-size: .85rem; }
+  .privacy-link a{ color: inherit; opacity: .7; }
   .link-btn{ background: none; border: none; padding: 0; font: inherit; font-size: 0.95rem; color: var(--ink-soft);
     text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
   .link-btn:hover{ color: var(--ink); }
@@ -148,6 +150,7 @@
         <a class="pair group" href="https://player.co-learn.ru/"><span>Проигрыватель записей</span></a>
       </nav>
       <p class="write-us"><button type="button" class="link-btn" id="write-us">Написать нам: ошибка, предложение, отзыв</button></p>
+      <p class="privacy-link"><a href="/privacy.html">Политика обработки персональных данных</a> · <a href="/terms.html">Соглашение для учителей</a></p>
     </div>
     <div class="stage-canvas-box">
       <canvas id="formationCanvas" aria-hidden="true"></canvas>
@@ -335,7 +338,7 @@
       <label><input type="radio" name="kind" value="other">Отзыв</label>
     </div>
     <textarea id="fb-text" maxlength="4000" required placeholder="Что делали, что ожидали, что вышло. Чем подробнее, тем быстрее найдём."></textarea>
-    <p class="hint">Письмо придёт к нам без обратного адреса, ответить мы не сможем.</p>
+    <p class="hint">Письмо придёт к нам без обратного адреса, ответить мы не сможем. Если нужен ответ, напишите на support@co-learn.ru. Отправляя письмо, вы соглашаетесь с <a href="/privacy.html" target="_blank">политикой обработки персональных данных</a>.</p>
     <div class="row">
       <span class="status" id="fb-status" role="status"></span>
       <button type="button" class="btn btn-sm btn-soft" id="fb-close">Закрыть</button>
