@@ -4,9 +4,11 @@ import { BLOCK_LABELS, normalizeBlocks, usedMediaNames, isWorkBlock } from './ty
 import { BlockCard } from './BlockCard'
 import { MetaPanel } from './MetaPanel'
 import { nanoid } from './nanoid'
-import { packLesson, unpackLesson, suggestedFileName, type Media } from './lessonFile'
+import { packLesson, unpackLesson, suggestedFileName, type Media, type LoadedLesson } from './lessonFile'
 import { pickLessonFile, saveLessonFile, canSaveInPlace } from './fileAccess'
 import { FeedbackDialog } from './Feedback'
+import { ImportDialog } from './ImportDialog'
+import { copyBlocks } from './importBlocks'
 import { loadDraft, saveDraft } from './draft'
 import { HomeLink } from './HomeLink'
 function emptyBlock(type: BlockType): LessonBlock {
@@ -28,6 +30,7 @@ export default function App() {
   const [media, setMedia] = useState<Media>({})
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [feedback, setFeedback] = useState(false)
+  const [importing, setImporting] = useState<(LoadedLesson & { fileName: string }) | null>(null)
   const [fileName, setFileName] = useState<string | null>(null)
   const [handle, setHandle] = useState<FileSystemFileHandle | null>(null)
   const [dirty, setDirty] = useState(false)
@@ -142,6 +145,36 @@ export default function App() {
     } catch (e) {
       flash(`Не удалось открыть: ${(e as Error).message}`, true)
     }
+  }
+
+  async function pickImport() {
+    try {
+      const picked = await pickLessonFile()
+      if (!picked) return
+      const loaded = await unpackLesson(picked.file)
+      setImporting({ ...loaded, fileName: picked.file.name })
+    } catch (e) {
+      flash(`Не удалось открыть: ${(e as Error).message}`, true)
+    }
+  }
+
+  async function insertImported(picked: LessonBlock[]) {
+    const source = importing
+    if (!source) return
+    setImporting(null)
+    const { blocks: fresh, media: added } = await copyBlocks(picked, source.media, media)
+    setMedia(prev => ({ ...prev, ...added }))
+    setBlocks(prev => {
+      const i = selectedId ? prev.findIndex(b => b.id === selectedId) : -1
+      const at = i < 0 ? prev.length : i + 1
+      return [...prev.slice(0, at), ...fresh, ...prev.slice(at)]
+    })
+    setSelectedId(fresh[fresh.length - 1].id) // the next insert goes after these, in order
+    setDirty(true)
+    const used = usedMediaNames(picked)
+    const lost = source.missing.filter(n => used.has(n))
+    if (lost.length) flash(`В исходном уроке не нашлись файлы: ${lost.join(', ')}`, true)
+    else flash(fresh.length === 1 ? `Вставлен этап «${fresh[0].title}»` : `Вставлено этапов: ${fresh.length}`)
   }
 
   async function saveLesson(saveAs = false) {
@@ -266,6 +299,10 @@ export default function App() {
               + {BLOCK_LABELS[type]}
             </button>
           ))}
+          <button onClick={pickImport} data-testid="import-open" title="Взять этапы из другого урока, например из коллекции повторения"
+            style={btnStyle('#2e2e3e', '#aaa')}>
+            ⇣ Этапы из урока…
+          </button>
           <button onClick={() => setFeedback(true)} data-testid="feedback-open" title="Ошибка, предложение или отзыв — письмом нам"
             style={{ ...btnStyle('transparent', '#888'), marginTop: 6, flex: 'none' }}>
             ✉ Написать нам
@@ -284,6 +321,11 @@ export default function App() {
       {feedback && (
         <FeedbackDialog onClose={() => setFeedback(false)}
           where={`редактор: ${selected ? `этап «${BLOCK_LABELS[selected.type]}»` : 'описание урока'}`} />
+      )}
+
+      {importing && (
+        <ImportDialog source={importing} after={selected?.title ?? null}
+          onInsert={insertImported} onClose={() => setImporting(null)} />
       )}
 
       {notice && (
