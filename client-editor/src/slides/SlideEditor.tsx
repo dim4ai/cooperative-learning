@@ -22,7 +22,7 @@ import { loadInto } from './render'
 import { mapObjects, normalizeLayers, type SlideLayer } from './model'
 import { CLIP_MIME, getClip, setClip } from './clipboard'
 import type { FormulaSpec, RenderedFormula } from './formula'
-import { DEFAULT_TABLE, MAX_COLS, MAX_ROWS, buildTable, cellAt, cellBox, moveEdge, resizeTable, tableEdges, tableShares, type TableSpec } from './table'
+import { DEFAULT_TABLE, MAX_COLS, MAX_ROWS, buildTable, cellAt, cellBox, gridAt, isCovered, mergeCells, mergeOf, unmergeCell, moveEdge, resizeTable, tableEdges, tableShares, type TableSpec } from './table'
 import { angleMark, distToSegment, figureVertices, labelPlaces, letteringOrder, segmentsOf, ticksMark } from './geometry'
 
 /** Marks set by clicking on a figure: equal angles at a vertex, equal-side ticks on a side */
@@ -73,6 +73,11 @@ export function SlideEditor(props: Props) {
   const [transforming, setTransforming] = useState(false)
   // A table edge being dragged: which, and by how many screen px so far
   const [edgeDrag, setEdgeDrag] = useState<{ axis: 'col' | 'row'; k: number; d: number } | null>(null)
+  // «Объединить клетки» mode on the selected table, and the cells being swept (corners)
+  const [mergeMode, setMergeMode] = useState(false)
+  const mergeModeRef = useRef(false)
+  mergeModeRef.current = mergeMode
+  const [sweep, setSweep] = useState<{ a: { r: number; c: number }; b: { r: number; c: number } } | null>(null)
   const fcRef = useRef<Canvas | null>(null)
   const [objects, setObjects] = useState<Obj[]>([])
   // Layers of the slide (bottom → top); part of the scene, so changes go through undo too
@@ -83,6 +88,8 @@ export function SlideEditor(props: Props) {
   const [expanded, setExpanded] = useState<Set<string>>(new Set())
   const [renaming, setRenaming] = useState<string | null>(null)
   const [active, setActive] = useState<Obj[]>([])
+  // the mode belongs to the selected table: leave it when the selection changes to something else
+  useEffect(() => { if (!(active.length === 1 && active[0].table)) setMergeMode(false) }, [active])
   const [, force] = useState(0)
   const [busy, setBusy] = useState<string | null>(null)
   // Freehand drawing: pencil or translucent marker (Shift — straight line)
@@ -382,6 +389,7 @@ export function SlideEditor(props: Props) {
       else if ((e.key === 'Delete' || e.key === 'Backspace') && sel.length) { e.preventDefault(); removeObjects(sel) }
       else if (e.key === 'Escape') {
         setDrawingMode(null); setTool(null); cancelCrop()
+        if (mergeModeRef.current) { setMergeMode(false); return } // first Esc — out of the mode, the table stays selected
         fc.discardActiveObject(); fc.requestRenderAll(); refresh()
       }
       else if (e.key.startsWith('Arrow') && sel.length) {
@@ -1225,8 +1233,10 @@ export function SlideEditor(props: Props) {
       cells[ed.index] = value
       o = await rebuildTable(o, { cells })
     }
-    const next = ed.index + step
-    if (step && next >= 0 && next < t.cols * t.rows) editCell(o, next)
+    let next = ed.index + step
+    const spec = o.table ?? t
+    while (step && next >= 0 && next < spec.cols * spec.rows && isCovered(spec, next)) next += step
+    if (step && next >= 0 && next < spec.cols * spec.rows) editCell(o, next)
   }
 
   /** Handles over the inner lines of the selected table: drag to make a column wider or a row taller */
@@ -1242,6 +1252,40 @@ export function SlideEditor(props: Props) {
     const wrap = wrapRef.current.getBoundingClientRect(), cr = fc.upperCanvasEl.getBoundingClientRect(), z = fc.getZoom()
     const at = (x: number, y: number) => { const p = util.transformPoint(new Point(x + g.x, y + g.y), m); return { x: cr.left - wrap.left + p.x * z, y: cr.top - wrap.top + p.y * z } }
     const tl = at(xs[0], ys[0]), br = at(xs[t.cols], ys[t.rows])
+    if (mergeMode) {
+      const cellOf = (e: { clientX: number; clientY: number }) =>
+        gridAt(t, xs[0] + (e.clientX - wrap.left - tl.x) / z, ys[0] + (e.clientY - wrap.top - tl.y) / z)
+      const down = (e: React.PointerEvent) => {
+        e.preventDefault()
+        const a = cellOf(e)
+        if (!a) return
+        let b = a
+        setSweep({ a, b })
+        const move = (ev: PointerEvent) => { const c = cellOf(ev); if (c && (c.r !== b.r || c.c !== b.c)) { b = c; setSweep({ a, b }) } }
+        const up = () => {
+          window.removeEventListener('pointermove', move)
+          window.removeEventListener('pointerup', up)
+          setSweep(null)
+          const i = a.r * t.cols + a.c
+          if (a.r === b.r && a.c === b.c) { if (mergeOf(t, i)) rebuildTable(o, unmergeCell(t, i)) } // a click: split a merged cell
+          else rebuildTable(o, mergeCells(t, a, b))
+        }
+        window.addEventListener('pointermove', move)
+        window.addEventListener('pointerup', up)
+      }
+      const hl = sweep && (() => {
+        const p1 = at(xs[Math.min(sweep.a.c, sweep.b.c)], ys[Math.min(sweep.a.r, sweep.b.r)])
+        const p2 = at(xs[Math.max(sweep.a.c, sweep.b.c) + 1], ys[Math.max(sweep.a.r, sweep.b.r) + 1])
+        return <div style={{ position: 'absolute', left: p1.x, top: p1.y, width: p2.x - p1.x, height: p2.y - p1.y, background: 'rgba(74,144,226,.25)', border: '2px solid #4a90e2', pointerEvents: 'none', boxSizing: 'border-box' }} />
+      })()
+      return (
+        <>
+          <div data-testid="table-merge-area" onPointerDown={down}
+            style={{ position: 'absolute', left: tl.x, top: tl.y, width: br.x - tl.x, height: br.y - tl.y, cursor: 'cell', zIndex: 5, outline: '2px dashed #4a90e2' }} />
+          {hl}
+        </>
+      )
+    }
     const start = (axis: 'col' | 'row', k: number, e: React.PointerEvent) => {
       e.preventDefault()
       e.stopPropagation()
@@ -1539,7 +1583,10 @@ export function SlideEditor(props: Props) {
                   <input type="number" min={1} max={12} value={t.strokeWidth} style={numInput}
                     onChange={e => patch({ strokeWidth: Math.max(1, Math.min(12, Number(e.target.value) || 1)) })} />
                 </label>
-                <span style={{ fontSize: 12, color: '#6b7280' }}>Текст — двойной клик по клетке; ширину столбцов и высоту строк — тянуть за линии</span>
+                <Tool on={mergeMode} onClick={() => setMergeMode(m => !m)} title="Проведите мышью по клеткам — станут одной; клик по объединённой — разъединить; Esc — выйти">⊞ Объединить клетки</Tool>
+                <span style={{ fontSize: 12, color: mergeMode ? '#1e40af' : '#6b7280' }}>
+                  {mergeMode ? 'Проведите по клеткам — объединятся; клик по объединённой — разъединить; Esc — выйти' : 'Текст — двойной клик по клетке; ширину столбцов и высоту строк — тянуть за линии'}
+                </span>
               </>
             )
           })()}
