@@ -33,6 +33,20 @@ const FIGURE_TOOLS: Record<FigureTool, { label: string; icon: string; title: str
 const isFigureTool = (t: unknown): t is FigureTool => t === 'angleMark' || t === 'tickMark'
 const VERTEX_PICK = 40 // slide px around a vertex / side that a click catches
 
+type AlignHow = 'left' | 'hcenter' | 'right' | 'top' | 'vcenter' | 'bottom' | 'hspread' | 'vspread'
+const ALIGN: { key: AlignHow; icon: string; label: string; many?: boolean }[] = [
+  { key: 'left', icon: '⇤', label: 'По левому краю' },
+  { key: 'hcenter', icon: '↔', label: 'По центру' },
+  { key: 'right', icon: '⇥', label: 'По правому краю' },
+  { key: 'top', icon: '⇡', label: 'По верху' },
+  { key: 'vcenter', icon: '↕', label: 'По середине' },
+  { key: 'bottom', icon: '⇣', label: 'По низу' },
+  { key: 'hspread', icon: '⟷', label: 'Распределить по горизонтали', many: true },
+  { key: 'vspread', icon: '⇳', label: 'Распределить по вертикали', many: true },
+]
+const SNAP_PX = 7 // screen px within which a dragged edge/center sticks to another's
+const GUIDE_COLOR = '#ec4899'
+
 // MathLive + MathJax: fetched on the first «∑ Формула»
 const FormulaDialog = lazy(() => import('./FormulaDialog'))
 
@@ -226,6 +240,56 @@ export function SlideEditor(props: Props) {
     const onMutate = () => { if (!muted.current) changed() }
     fc.on('object:added', onMutate)
     fc.on('object:removed', onMutate)
+    // Sticking while dragging: edges and centers to those of other objects and of the slide (Alt — off)
+    let snapTo: { xs: number[]; ys: number[] } | null = null
+    const guides = { x: null as number | null, y: null as number | null }
+    fc.on('object:moving', e => {
+      const t = e.target
+      if ((e.e as MouseEvent).altKey) { guides.x = guides.y = null; return }
+      if (!snapTo) {
+        const moving = new Set<FabricObject>(t instanceof ActiveSelection ? t.getObjects() : [t])
+        const xs = [0, SLIDE_WIDTH / 2, SLIDE_WIDTH], ys = [0, SLIDE_HEIGHT / 2, SLIDE_HEIGHT]
+        for (const o of fc.getObjects()) {
+          if (moving.has(o) || o.excludeFromExport || !o.visible) continue
+          const r = o.getBoundingRect()
+          xs.push(r.left, r.left + r.width / 2, r.left + r.width)
+          ys.push(r.top, r.top + r.height / 2, r.top + r.height)
+        }
+        snapTo = { xs, ys }
+      }
+      t.setCoords()
+      const r = t.getBoundingRect()
+      const near = (own: number[], other: number[]) => {
+        let best: { d: number; at: number } | null = null
+        for (const a of own) for (const b of other) {
+          const d = b - a
+          if (Math.abs(d) <= SNAP_PX / fc.getZoom() && (!best || Math.abs(d) < Math.abs(best.d))) best = { d, at: b }
+        }
+        return best
+      }
+      const sx = near([r.left, r.left + r.width / 2, r.left + r.width], snapTo.xs)
+      const sy = near([r.top, r.top + r.height / 2, r.top + r.height], snapTo.ys)
+      if (sx) t.set({ left: t.left + sx.d })
+      if (sy) t.set({ top: t.top + sy.d })
+      if (sx || sy) t.setCoords()
+      guides.x = sx?.at ?? null
+      guides.y = sy?.at ?? null
+    })
+    const endSnap = () => { snapTo = null; if (guides.x !== null || guides.y !== null) { guides.x = guides.y = null; fc.requestRenderAll() } }
+    fc.on('mouse:up', endSnap)
+    fc.on('after:render', ({ ctx }) => {
+      if (guides.x === null && guides.y === null) return
+      const z = fc.getZoom()
+      ctx.save()
+      ctx.strokeStyle = GUIDE_COLOR
+      ctx.lineWidth = 1
+      ctx.beginPath()
+      if (guides.x !== null) { ctx.moveTo(guides.x * z + 0.5, 0); ctx.lineTo(guides.x * z + 0.5, SLIDE_HEIGHT * z) }
+      if (guides.y !== null) { ctx.moveTo(0, guides.y * z + 0.5); ctx.lineTo(SLIDE_WIDTH * z, guides.y * z + 0.5) }
+      ctx.stroke()
+      ctx.restore()
+    })
+
     fc.on('object:modified', e => {
       if (muted.current) return
       const o = e.target as Obj
@@ -615,6 +679,43 @@ export function SlideEditor(props: Props) {
       fig.vertexLabels = labels.map(o => o.uid!)
       fc.discardActiveObject()
       selectObjects([fig, ...labels])
+    }).then(refresh)
+  }
+
+  /** Several objects — to each other; one — on the slide. Spreading keeps the outermost two in place. */
+  function align(how: AlignHow) {
+    const fc = fcRef.current!
+    const sel = fc.getActiveObjects() as Obj[]
+    if (!sel.length) return
+    batch(() => {
+      fc.discardActiveObject() // children get their slide positions back
+      sel.forEach(o => o.setCoords())
+      const rects = sel.map(o => o.getBoundingRect())
+      const L = sel.length > 1 ? Math.min(...rects.map(r => r.left)) : 0
+      const T = sel.length > 1 ? Math.min(...rects.map(r => r.top)) : 0
+      const R = sel.length > 1 ? Math.max(...rects.map(r => r.left + r.width)) : SLIDE_WIDTH
+      const B = sel.length > 1 ? Math.max(...rects.map(r => r.top + r.height)) : SLIDE_HEIGHT
+      const shift = (o: Obj, dx: number, dy: number) => { o.set({ left: o.left + dx, top: o.top + dy }); o.setCoords() }
+      if (how === 'hspread' || how === 'vspread') {
+        const h = how === 'hspread'
+        const idx = sel.map((_, i) => i).sort((a, b) => (h ? rects[a].left - rects[b].left : rects[a].top - rects[b].top))
+        const size = (i: number) => (h ? rects[i].width : rects[i].height)
+        const gap = ((h ? R - L : B - T) - idx.reduce((sum, i) => sum + size(i), 0)) / (idx.length - 1)
+        let at = h ? L : T
+        for (const i of idx) {
+          shift(sel[i], h ? at - rects[i].left : 0, h ? 0 : at - rects[i].top)
+          at += size(i) + gap
+        }
+      } else {
+        sel.forEach((o, i) => {
+          const r = rects[i]
+          const dx = how === 'left' ? L - r.left : how === 'right' ? R - (r.left + r.width) : how === 'hcenter' ? (L + R) / 2 - (r.left + r.width / 2) : 0
+          const dy = how === 'top' ? T - r.top : how === 'bottom' ? B - (r.top + r.height) : how === 'vcenter' ? (T + B) / 2 - (r.top + r.height / 2) : 0
+          shift(o, dx, dy)
+        })
+      }
+      if (sel.length > 1) selectObjects(sel)
+      else fc.setActiveObject(sel[0])
     }).then(refresh)
   }
 
@@ -1223,6 +1324,10 @@ export function SlideEditor(props: Props) {
             <>
               <span style={{ fontSize: 12, color: '#6b7280' }}>Выделено: {active.length}</span>
               <LayerSelect layers={layersRef.current} value={active[0].layer} onChange={id => toLayer(active, id)} />
+              <ToolMenu label="⊞ Выровнять" title={"Выровнять выделенные друг по другу"} testId="menu-align" sections={[
+                { items: ALIGN.filter(a => !a.many).map(a => ({ key: a.key, icon: a.icon, label: a.label, onClick: () => align(a.key) })) },
+                ...(active.length > 2 ? [{ items: ALIGN.filter(a => a.many).map(a => ({ key: a.key, icon: a.icon, label: a.label, title: 'Крайние остаются на месте, остальные — с равными промежутками', onClick: () => align(a.key) })) }] : []),
+              ]} />
               <Tool onClick={groupSelection} title="Сгруппировать: станут одним объектом (Ctrl+G)">▦ Сгруппировать</Tool>
               <Tool onClick={invertSelection} title="Инвертировать выбор: невыбранные станут выбранными">⇄</Tool>
               <Tool onClick={duplicate} title="Дублировать (Ctrl+D)">⧉ Дублировать</Tool>
@@ -1260,6 +1365,10 @@ export function SlideEditor(props: Props) {
           {!busy && one && (
             <>
               <span style={{ flex: 1 }} />
+              <ToolMenu label="⊞ Выровнять" title={"Выровнять на слайде: по краю или по центру"} testId="menu-align" sections={[
+                { items: ALIGN.filter(a => !a.many).map(a => ({ key: a.key, icon: a.icon, label: a.label, onClick: () => align(a.key) })) },
+                ...(false ? [{ items: ALIGN.filter(a => a.many).map(a => ({ key: a.key, icon: a.icon, label: a.label, title: 'Крайние остаются на месте, остальные — с равными промежутками', onClick: () => align(a.key) })) }] : []),
+              ]} />
               <LayerSelect layers={layersRef.current} value={one.layer} onChange={id => toLayer([one], id)} />
               <Tool onClick={() => move(one, 'top')} title="Поверх всех в своём слое">⤒</Tool>
               <Tool onClick={() => move(one, 'up')} title="Выше (в своём слое)">↑</Tool>
