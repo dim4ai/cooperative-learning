@@ -14,6 +14,11 @@ setFontLoader(name => {
 MathfieldElement.fontsDirectory = '/mathlive-fonts' // copied from node_modules by predev/prebuild
 MathfieldElement.soundsDirectory = null
 
+const GEOMETRY = {
+  perp: '\\perp', parallel: '\\parallel', angle: '\\angle', triangle: '\\triangle',
+  cong: '\\cong', sim: '\\sim', grad: '^{\\circ}',
+}
+
 const MESSAGES: [RegExp, string][] = [
   [/^Missing close brace/, 'Не хватает закрывающей скобки }'],
   [/^Extra close brace/, 'Лишняя скобка }'],
@@ -46,6 +51,8 @@ export default function FormulaDialog({ initial, editing, onDone, onClose }: Pro
     el.style.cssText = 'display:block;width:100%;font-size:30px;padding:8px;border:1px solid #d1d5db;border-radius:6px;min-height:64px'
     el.addEventListener('input', () => setTex(el.value))
     host.current!.appendChild(el)
+    // school geometry by words (MathLive's own set has alpha, pi, sqrt… but not these); only once mounted
+    el.inlineShortcuts = { ...el.inlineShortcuts, ...GEOMETRY }
     mf.current = el
     requestAnimationFrame(() => el.focus())
     return () => { el.remove(); mf.current = null }
@@ -96,7 +103,7 @@ export default function FormulaDialog({ initial, editing, onDone, onClose }: Pro
           <div ref={host} data-testid="formula-field" />
           <div style={{ fontSize: 12, color: '#6b7280' }}>
             <b>/</b> — дробь, <b>sqrt</b> — корень, <b>^</b> — степень, <b>_</b> — индекс, стрелка → — выйти из дроби или степени.
-            Греческие буквы и знаки — словами: <b>alpha</b>, <b>pi</b>, <b>angle</b>, <b>triangle</b>, <b>parallel</b>, <b>perp</b>.
+            Словами: <b>perp</b> ⊥, <b>parallel</b> ∥, <b>angle</b> ∠, <b>triangle</b> △, <b>grad</b> °, <b>alpha</b> α, <b>pi</b> π, <b>&lt;=</b> ≤, <b>!=</b> ≠. Любая команда LaTeX — через <b>\</b>, например <b>\cdot</b> и пробел.
           </div>
           <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12, color: '#6b7280' }}>
             LaTeX
