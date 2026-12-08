@@ -35,6 +35,7 @@ async function send(letter: { kind: string; text: string; contact: string; where
 export function FeedbackDialog({ where, onClose }: { where: string; onClose: () => void }) {
   const [kind, setKind] = useState<(typeof KINDS)[number]['id']>('bug')
   const [text, setText] = useState('')
+  const [contact, setContact] = useState('')
   const [state, setState] = useState<{ text: string; error?: boolean } | null>(null)
   const [sending, setSending] = useState(false)
   const [done, setDone] = useState(false)
@@ -51,7 +52,7 @@ export function FeedbackDialog({ where, onClose }: { where: string; onClose: () 
     e.preventDefault()
     setSending(true)
     setState({ text: 'Отправляем…' })
-    const error = await send({ kind, text, contact: '', where: `${where}; окно ${innerWidth}×${innerHeight}` })
+    const error = await send({ kind, text, contact, where: `${where}; окно ${innerWidth}×${innerHeight}` })
     setSending(false)
     if (error) setState({ text: error, error: true })
     else { setDone(true); setState(null) }
@@ -67,7 +68,7 @@ export function FeedbackDialog({ where, onClose }: { where: string; onClose: () 
         <div style={{ padding: '14px 18px', borderBottom: '1px solid #e5e7eb', fontWeight: 600 }}>Написать нам</div>
         <div style={{ padding: 18, display: 'flex', flexDirection: 'column', gap: 12 }}>
           {done ? (
-            <p data-testid="feedback-done" style={{ margin: 0 }}>Спасибо! Письмо отправлено.</p>
+            <p data-testid="feedback-done" style={{ margin: 0 }}>Спасибо! Письмо отправлено{contact.trim() ? ', ответим на вашу почту' : ''}.</p>
           ) : <>
             <div role="radiogroup" aria-label="О чём письмо" style={{ display: 'flex', gap: 6 }}>
               {KINDS.map(k => (
@@ -84,8 +85,15 @@ export function FeedbackDialog({ where, onClose }: { where: string; onClose: () 
             <textarea ref={textRef} rows={7} maxLength={4000} required aria-label="Текст письма" value={text}
               placeholder={KINDS.find(k => k.id === kind)!.hint} onChange={e => { setText(e.target.value); if (state?.error) setState(null) }}
               style={{ resize: 'vertical', padding: 8, borderRadius: 5, border: '1px solid #d1d5db', font: 'inherit', fontSize: 14 }} />
+            <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 13 }}>
+              <span>Почта для ответа <span style={{ color: '#9ca3af' }}>(необязательно)</span></span>
+              <input type="email" maxLength={200} autoComplete="email" placeholder="name@example.ru" value={contact}
+                onChange={e => setContact(e.target.value)}
+                style={{ padding: '6px 8px', borderRadius: 5, border: '1px solid #d1d5db', font: 'inherit', fontSize: 14 }} />
+            </label>
             <p style={{ margin: 0, fontSize: 12, color: '#6b7280' }}>
-              К письму приложим только название экрана, браузер и размер окна. Сам урок не отправляем. Письмо придёт без обратного адреса, ответить мы не сможем.
+              К письму приложим только название экрана, браузер и размер окна. Сам урок не отправляем. Отправляя письмо, вы соглашаетесь
+              с <a href="https://co-learn.ru/privacy.html" target="_blank" rel="noopener">политикой обработки персональных данных</a>.
             </p>
             {state && <p role="status" data-testid="feedback-state" style={{ margin: 0, fontSize: 13, color: state.error ? '#b91c1c' : '#6b7280' }}>{state.text}</p>}
           </>}

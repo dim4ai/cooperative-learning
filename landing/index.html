@@ -338,7 +338,8 @@
       <label><input type="radio" name="kind" value="other">Отзыв</label>
     </div>
     <textarea id="fb-text" maxlength="4000" required placeholder="Что делали, что ожидали, что вышло. Чем подробнее, тем быстрее найдём."></textarea>
-    <p class="hint">Письмо придёт к нам без обратного адреса, ответить мы не сможем. Если нужен ответ, напишите на support@co-learn.ru. Отправляя письмо, вы соглашаетесь с <a href="/privacy.html" target="_blank">политикой обработки персональных данных</a>.</p>
+    <input type="email" id="fb-contact" maxlength="200" autocomplete="email" placeholder="Почта для ответа — по желанию">
+    <p class="hint">Отправляя письмо, вы соглашаетесь с <a href="/privacy.html" target="_blank">политикой обработки персональных данных</a>.</p>
     <div class="row">
       <span class="status" id="fb-status" role="status"></span>
       <button type="button" class="btn btn-sm btn-soft" id="fb-close">Закрыть</button>
@@ -350,7 +351,7 @@
 (function(){
   var API = 'https://api.co-learn.ru';
   var dlg = document.getElementById('fb'), form = document.getElementById('fb-form');
-  var text = document.getElementById('fb-text');
+  var text = document.getElementById('fb-text'), contact = document.getElementById('fb-contact');
   var status = document.getElementById('fb-status'), send = document.getElementById('fb-send');
   var HINTS = { bug: 'Что делали, что ожидали, что вышло. Чем подробнее, тем быстрее найдём.',
     idea: 'Чего не хватает, что сделать удобнее.', other: 'Как вам co-learn, что понравилось, что нет.' };
@@ -368,10 +369,10 @@
     var kind = form.querySelector('input[name=kind]:checked').value;
     send.disabled = true; say('Отправляем…');
     fetch(API + '/feedback', { method: 'POST', headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ app: 'landing', kind: kind, text: text.value,
+      body: JSON.stringify({ app: 'landing', kind: kind, text: text.value, contact: contact.value,
         where: 'главная; окно ' + innerWidth + '×' + innerHeight }) })
       .then(function(r){
-        if (r.ok) { text.value = ''; say('Спасибо! Письмо отправлено.'); return; }
+        if (r.ok) { text.value = ''; say(contact.value.trim() ? 'Спасибо! Письмо отправлено, ответим по указанному адресу.' : 'Спасибо! Письмо отправлено.'); return; }
         return r.json().catch(function(){ return {}; }).then(function(j){ say(ERRORS[j.error] || 'Не получилось отправить. Попробуйте позже.', true); send.disabled = false; });
       })
       .catch(function(){ say('Нет связи с сервером. Проверьте интернет.', true); send.disabled = false; });

@@ -75,7 +75,7 @@ export function cleanFeedback(msg, ua = '') {
   if (text.length < 3) return { error: 'empty' }
   // one line each: these end up in the letter's body, never in its headers
   const line = (v, max) => str(v, max).replace(/[\x00-\x1f\x7f]+/g, ' ')
-  return { kind, text, contact: '' /* no return address is taken */, where: line(msg.where, FEEDBACK.maxWhere), ua: line(ua, FEEDBACK.maxWhere) }
+  return { kind, text, contact: line(msg.contact, FEEDBACK.maxContact), where: line(msg.where, FEEDBACK.maxWhere), ua: line(ua, FEEDBACK.maxWhere) }
 }
 
 /** How a browser-to-browser link went, as the browser tells it: kept for the numbers, nothing personal in it */

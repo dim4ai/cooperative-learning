@@ -60,7 +60,7 @@ export function cleanFeedback(body: unknown, ua: unknown): Letter | { error: str
   if (text.length < 3) return { error: 'empty' };
   // one line each: these end up in the letter's body, never in its headers
   const line = (v: unknown, max: number) => str(v, max).replace(/[\x00-\x1f\x7f]+/g, ' ');
-  return { app, kind, text, contact: '' /* no return address is taken */, where: line(b.where, 300), ua: line(ua, 300) };
+  return { app, kind, text, contact: line(b.contact, 200), where: line(b.where, 300), ua: line(ua, 300) };
 }
 
 /** A review left after the demo lesson: kept in the database, and a copy to our box */
