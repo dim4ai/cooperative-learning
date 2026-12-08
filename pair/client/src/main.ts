@@ -89,18 +89,7 @@ const HOME = location.hostname.endsWith('.cz.d4-space.ru') ? 'https://landing.co
 const homeLink = `<a class="home-link" href="${HOME}">← На главную co-learn</a>`
 const AUTOJOIN = 'pair.autojoin'
 // The teachers' agreement (an offer, with the commission to process the student's data): the teacher accepts it
-// before the lesson. Its edition, the same as in server/src/index.ts of the main app — see there
-const TERMS_VERSION = '2026-12-06'
-const TERMS_KEY = 'pair.terms' // the edition accepted in this browser: the box is ticked already next time
-
-function termsAccepted() {
-  try {
-    return localStorage.getItem(TERMS_KEY) === TERMS_VERSION
-  } catch {
-    return false
-  }
-}
-
+// before the lesson, every time: a browser may be shared, so a tick from the last teacher isn't kept
 function toStart() {
   location.href = location.pathname + location.search
 }
@@ -173,7 +162,7 @@ function joinScreen(entry: Entry) {
       </label>
       ${
         teacher
-          ? `<label class="terms"><input type="checkbox" id="terms"${termsAccepted() ? ' checked' : ''}>
+          ? `<label class="terms"><input type="checkbox" id="terms">
         <span>Я принимаю <a href="${HOME}terms.html" target="_blank" rel="noopener">соглашение для учителей</a></span></label>`
           : ''
       }
@@ -204,11 +193,6 @@ function joinScreen(entry: Entry) {
   showAgreed()
   const go = () => {
     if (!agreed()) return
-    if (terms) {
-      try {
-        localStorage.setItem(TERMS_KEY, TERMS_VERSION)
-      } catch {}
-    }
     const name = input.value.trim()
     try {
       localStorage.setItem('pair.name', name)

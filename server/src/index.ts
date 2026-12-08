@@ -57,8 +57,8 @@ function signTeacherToken(teacherId: number, sessionVersion: number): string {
 const lastTeacherActivity = new Map<number, number>();
 
 // The edition of the teachers' agreement (landing/terms.html, «Редакция от …»). A new edition: copy the old
-// terms.html to terms-<old date>.html first, then change the date here, in client-teacher/src/terms.ts and
-// pair/client/src/main.ts (TERMS_VERSION) — every teacher accepts it again at the next login
+// terms.html to terms-<old date>.html first, then change the date here and in client-teacher/src/terms.tsx
+// — every teacher accepts it again at the next login
 const TERMS_VERSION = '2026-12-06';
 
 async function verifyTeacherToken(token: string): Promise<number | null> {
