@@ -22,7 +22,7 @@ import { loadInto } from './render'
 import { mapObjects, normalizeLayers, type SlideLayer } from './model'
 import { CLIP_MIME, getClip, setClip } from './clipboard'
 import type { FormulaSpec, RenderedFormula } from './formula'
-import { DEFAULT_TABLE, MAX_COLS, MAX_ROWS, buildTable, cellAt, cellBox, resizeCells, type TableSpec } from './table'
+import { DEFAULT_TABLE, MAX_COLS, MAX_ROWS, buildTable, cellAt, cellBox, moveEdge, resizeTable, tableEdges, tableShares, type TableSpec } from './table'
 import { angleMark, distToSegment, figureVertices, labelPlaces, letteringOrder, segmentsOf, ticksMark } from './geometry'
 
 /** Marks set by clicking on a figure: equal angles at a vertex, equal-side ticks on a side */
@@ -68,6 +68,11 @@ const PASTE_OFFSET = 24
 
 export function SlideEditor(props: Props) {
   const hostRef = useRef<HTMLDivElement>(null)
+  const wrapRef = useRef<HTMLDivElement>(null) // the slide and what is laid over it (table edge handles)
+  // An object is being moved/resized/rotated: overlays tied to it hide meanwhile
+  const [transforming, setTransforming] = useState(false)
+  // A table edge being dragged: which, and by how many screen px so far
+  const [edgeDrag, setEdgeDrag] = useState<{ axis: 'col' | 'row'; k: number; d: number } | null>(null)
   const fcRef = useRef<Canvas | null>(null)
   const [objects, setObjects] = useState<Obj[]>([])
   // Layers of the slide (bottom → top); part of the scene, so changes go through undo too
@@ -281,6 +286,11 @@ export function SlideEditor(props: Props) {
       guides.x = sx?.at ?? null
       guides.y = sy?.at ?? null
     })
+    const busyTransform = () => setTransforming(true)
+    fc.on('object:moving', busyTransform)
+    fc.on('object:scaling', busyTransform)
+    fc.on('object:rotating', busyTransform)
+    fc.on('mouse:up', () => setTransforming(false))
     const endSnap = () => { snapTo = null; if (guides.x !== null || guides.y !== null) { guides.x = guides.y = null; fc.requestRenderAll() } }
     fc.on('mouse:up', endSnap)
     fc.on('after:render', ({ ctx }) => {
@@ -1219,6 +1229,60 @@ export function SlideEditor(props: Props) {
     if (step && next >= 0 && next < t.cols * t.rows) editCell(o, next)
   }
 
+  /** Handles over the inner lines of the selected table: drag to make a column wider or a row taller */
+  function tableHandles() {
+    const fc = fcRef.current
+    const o = active.length === 1 ? active[0] : null
+    if (!fc || !o?.table || cellEdit || busy || tool || drawing || transforming || !wrapRef.current) return null
+    if (Math.abs(o.scaleX - 1) > 1e-3 || Math.abs(o.scaleY - 1) > 1e-3 || ((o.angle % 360) + 360) % 360 > 0.5) return null
+    const t = o.table
+    const { xs, ys } = tableEdges(t)
+    const g = tableOrigin(o)
+    const m = o.calcTransformMatrix()
+    const wrap = wrapRef.current.getBoundingClientRect(), cr = fc.upperCanvasEl.getBoundingClientRect(), z = fc.getZoom()
+    const at = (x: number, y: number) => { const p = util.transformPoint(new Point(x + g.x, y + g.y), m); return { x: cr.left - wrap.left + p.x * z, y: cr.top - wrap.top + p.y * z } }
+    const tl = at(xs[0], ys[0]), br = at(xs[t.cols], ys[t.rows])
+    const start = (axis: 'col' | 'row', k: number, e: React.PointerEvent) => {
+      e.preventDefault()
+      e.stopPropagation()
+      const from = axis === 'col' ? e.clientX : e.clientY
+      let d = 0
+      setEdgeDrag({ axis, k, d })
+      const move = (ev: PointerEvent) => { d = (axis === 'col' ? ev.clientX : ev.clientY) - from; setEdgeDrag({ axis, k, d }) }
+      const up = () => {
+        window.removeEventListener('pointermove', move)
+        window.removeEventListener('pointerup', up)
+        setEdgeDrag(null)
+        if (Math.abs(d) < 1) return
+        if (axis === 'col') rebuildTable(o, { colW: moveEdge(tableShares(t.colW, t.cols), k, d / z, t.w) })
+        else rebuildTable(o, { rowH: moveEdge(tableShares(t.rowH, t.rows), k, d / z, t.h) })
+      }
+      window.addEventListener('pointermove', move)
+      window.addEventListener('pointerup', up)
+    }
+    const handle = (axis: 'col' | 'row', k: number) => {
+      const p = axis === 'col' ? at(xs[k + 1], 0) : at(0, ys[k + 1])
+      const dragging = edgeDrag?.axis === axis && edgeDrag.k === k
+      const off = dragging ? edgeDrag.d : 0
+      const line = dragging ? '2px solid #4a90e2' : '1px dashed rgba(74,144,226,.55)'
+      return (
+        <div key={axis + k} data-testid={`table-${axis}-edge-${k}`} onPointerDown={e => start(axis, k, e)}
+          title={axis === 'col' ? 'Потяните — шире или уже' : 'Потяните — выше или ниже'}
+          style={axis === 'col'
+            ? { position: 'absolute', left: p.x + off - 5, top: tl.y, width: 10, height: br.y - tl.y, cursor: 'col-resize', display: 'flex', justifyContent: 'center', zIndex: 5 }
+            : { position: 'absolute', top: p.y + off - 5, left: tl.x, height: 10, width: br.x - tl.x, cursor: 'row-resize', display: 'flex', alignItems: 'center', zIndex: 5 }}>
+          <div style={axis === 'col' ? { borderLeft: line, height: '100%' } : { borderTop: line, width: '100%' }} />
+        </div>
+      )
+    }
+    return (
+      <>
+        {Array.from({ length: t.cols - 1 }, (_, k) => handle('col', k))}
+        {Array.from({ length: t.rows - 1 }, (_, k) => handle('row', k))}
+      </>
+    )
+  }
+
   function rebuildMark(o: Obj, style?: Partial<MarkStyle>) {
     const fc = fcRef.current!
     const m = o.mark!
@@ -1450,7 +1514,7 @@ export function SlideEditor(props: Props) {
           {!busy && !cropping && one?.table && (() => {
             const t = one.table
             const patch = (p: Partial<TableSpec>) => rebuildTable(one, p)
-            const resize = (cols: number, rows: number) => patch({ cols, rows, cells: resizeCells(t, cols, rows) })
+            const resize = (cols: number, rows: number) => patch(resizeTable(t, cols, rows))
             return (
               <>
                 <label style={propLabel}>Столбцы
@@ -1475,7 +1539,7 @@ export function SlideEditor(props: Props) {
                   <input type="number" min={1} max={12} value={t.strokeWidth} style={numInput}
                     onChange={e => patch({ strokeWidth: Math.max(1, Math.min(12, Number(e.target.value) || 1)) })} />
                 </label>
-                <span style={{ fontSize: 12, color: '#6b7280' }}>Текст — двойной клик по клетке, Tab — следующая</span>
+                <span style={{ fontSize: 12, color: '#6b7280' }}>Текст — двойной клик по клетке; ширину столбцов и высоту строк — тянуть за линии</span>
               </>
             )
           })()}
@@ -1511,6 +1575,7 @@ export function SlideEditor(props: Props) {
           </>)}
         </div>
 
+        <div ref={wrapRef} style={{ position: 'relative' }}>
         <div
           ref={hostRef}
           data-testid="slide"
@@ -1522,6 +1587,8 @@ export function SlideEditor(props: Props) {
             border: `1px solid ${dropping ? '#4a90e2' : '#d1d5db'}`, boxShadow: dropping ? '0 0 0 3px #bfdbfe' : props.sheet ? '0 0 0 3px #7c3aed' : undefined,
           }}
         />
+        {tableHandles()}
+        </div>
       </div>
 
       {/* Layers */}

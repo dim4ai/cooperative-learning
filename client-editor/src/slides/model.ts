@@ -54,7 +54,7 @@ export interface SceneObject {
   /** Editor-only: uids of the vertex letters «Подписать вершины» put around this figure (to re-place them) */
   vertexLabels?: string[]
   /** Editor-only recipe of a table (a Group of frame, lines, texts): see client-editor slides/table.ts */
-  table?: { cols: number; rows: number; header: boolean; cells: string[]; w: number; h: number; fontSize: number; stroke: string; strokeWidth: number; headerFill: string; color: string }
+  table?: { cols: number; rows: number; header: boolean; cells: string[]; w: number; h: number; fontSize: number; stroke: string; strokeWidth: number; headerFill: string; color: string; colW?: number[]; rowH?: number[] }
   [key: string]: unknown
 }
 
