@@ -1,6 +1,6 @@
 // Editor-side scene helpers (blobs, serialization, thumbnails). Rendering itself
 // lives in render.ts, which is shared with the lesson clients.
-import { StaticCanvas, util, type FabricObject } from 'fabric'
+import { ActiveSelection, StaticCanvas, util, type FabricObject } from 'fabric'
 import type { Scene, SceneObject } from './model'
 import { SLIDE_HEIGHT, SLIDE_WIDTH, defaultLayers, mapObjects, type SlideLayer } from './model'
 import type { Media } from '../lessonFile'
@@ -36,8 +36,18 @@ export function mediaResolver(media: Media): MediaResolver {
 }
 
 export function toSceneObject(o: FabricObject): SceneObject {
+  // Selected together with others, an object keeps its position relative to the selection:
+  // write the slide position instead (else moving several objects saved them at 0,0)
+  const sel = o.group instanceof ActiveSelection ? o.group : null
+  const keep = sel && { angle: o.angle, flipX: o.flipX, flipY: o.flipY, left: o.left, top: o.top, scaleX: o.scaleX, scaleY: o.scaleY, skewX: o.skewX, skewY: o.skewY }
+  if (sel) util.addTransformToObject(o, sel.calcOwnMatrix())
+  let json: SceneObject
+  try {
+    json = o.toObject() as SceneObject
+  } finally {
+    if (keep) o.set(keep)
+  }
   // bytes live in media/, not in JSON (also for images inside groups)
-  const json = o.toObject() as SceneObject
   json.visible = true // editor-only hiding (layer 👁) is not part of the slide
   return mapObjects([json], j => {
     if (!j.mediaName) return j
