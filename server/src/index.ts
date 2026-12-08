@@ -1711,7 +1711,7 @@ async function sendToRoom(code: string, lesson: LessonRuntime, socketId: string,
   noteRoom(lesson, participant);
   socket.emit('sharedText', { room, text: lesson.sharedTexts.get(room) ?? '' });
   socket.emit('boardState', boardState(lesson, room));
-  console.log(`  [${code}] ${participant.name} -> ${room}`);
+  console.log(`  [${code}] ${participant.id.slice(0, 6)} -> ${room}`);
 }
 
 // Assign by seating if seats exist, otherwise fallback to index-based
@@ -1900,7 +1900,7 @@ function limitRate(socket: import('socket.io').Socket) {
       const ack = packet[packet.length - 1];
       if (typeof ack === 'function') ack({ error: 'slow down' });
       if (++dropped === DROPS_BEFORE_CUT) {
-        console.log(`! rate: ${clientIp(socket)} cut off after ${dropped} dropped events`);
+        console.log(`! rate: ${hashIp(clientIp(socket), JWT_SECRET)} cut off after ${dropped} dropped events`); // a hash, as everywhere on disk
         socket.disconnect(true);
       }
       return;
@@ -2065,12 +2065,12 @@ io.on('connection', async (socket) => {
     }
     const boardRoom = requestedRoom;
     lesson.boardConnections.set(socket.id, { room: boardRoom });
-    console.log(`+ [${code}] board viewer: ${name} @ ${boardRoom}`);
+    console.log(`+ [${code}] board viewer: ${socket.id.slice(0, 6)} @ ${boardRoom}`);
     socket.on('boardSync', () => socket.emit('boardState', boardState(lesson, boardRoom)));
     socket.on('boardOp', (op: unknown) => applyBoardOp(lesson, boardRoom, op, name, false, socket.id));
     socket.on('disconnect', () => {
       lesson.boardConnections.delete(socket.id);
-      console.log(`- [${code}] board viewer: ${name} @ ${boardRoom}`);
+      console.log(`- [${code}] board viewer: ${socket.id.slice(0, 6)} @ ${boardRoom}`);
       dropIfEnded(code);
     });
     return;
@@ -2085,7 +2085,7 @@ io.on('connection', async (socket) => {
     if (demo && role === 'student') demoStudentCame(demo, socketsOf(lesson, 'student').length);
     if (uuid && role === 'student') lesson.seen.add(uuid);
     if (seatByPlan(lesson, participant)) broadcastSeats(code, lesson);
-    console.log(`+ [${code}] ${role}: ${effectiveName}`);
+    console.log(`+ [${code}] ${role}: ${socket.id.slice(0, 6)}`); // no names in the log: it lies on disk
     if (role === 'student') {
       // While the teacher records, what goes to this student and comes from them is copied (recorder.ts).
       // socket.io writes every packet for this connection here, broadcasts included
@@ -2108,7 +2108,7 @@ io.on('connection', async (socket) => {
         }
         settleSeats(code, lesson).catch(e => console.error('seats not settled:', e));
       }
-      console.log(`- [${code}] ${role}: ${effectiveName}`);
+      console.log(`- [${code}] ${role}: ${socket.id.slice(0, 6)}`);
       broadcastState(code, lesson);
     });
     // The seating saved in the teacher's journal. Comes without names: the server only learns
