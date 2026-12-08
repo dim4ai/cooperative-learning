@@ -26,3 +26,4 @@ dist-ssr
 *.sw?
 *.tsbuildinfo
 public/testdata
+public/mathlive-fonts

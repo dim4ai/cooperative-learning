@@ -1,7 +1,7 @@
 // Editor of one slide: Fabric canvas + toolbar + properties + layers panel.
 // The scene is loaded once on mount (keyed by slide id) and emitted upward on
 // every change; Fabric owns the live state in between.
-import { useEffect, useRef, useState } from 'react'
+import { Suspense, lazy, useEffect, useRef, useState } from 'react'
 import { ActiveSelection, Canvas, Ellipse, FabricImage, Group, PencilBrush, Point, Polygon, Polyline, Rect, Textbox, type FabricObject, type TPointerEventInfo } from 'fabric'
 import type { Scene, SceneObject } from '../types'
 import { SLIDE_HEIGHT, SLIDE_WIDTH } from '../types'
@@ -21,6 +21,10 @@ import { applyCrop, cropFrame, isCropped, uncrop } from './crop'
 import { loadInto } from './render'
 import { mapObjects, normalizeLayers, type SlideLayer } from './model'
 import { CLIP_MIME, getClip, setClip } from './clipboard'
+import type { FormulaSpec, RenderedFormula } from './formula'
+
+// MathLive + MathJax: fetched on the first «∑ Формула»
+const FormulaDialog = lazy(() => import('./FormulaDialog'))
 
 interface Props {
   scene: Scene
@@ -61,6 +65,8 @@ export function SlideEditor(props: Props) {
   const [cropping, setCropping] = useState<{ img: FabricImage; frame: Rect } | null>(null)
   const pageRef = useRef<Page>(pageOf(props.scene))
   const [dropping, setDropping] = useState(false)
+  // Formula being typed: a new one (obj null) or an existing picture being changed
+  const [formula, setFormula] = useState<{ obj: Obj | null; spec: FormulaSpec } | null>(null)
 
   // Latest props for Fabric/window handlers
   const live = useRef(props)
@@ -212,6 +218,10 @@ export function SlideEditor(props: Props) {
       const o = e.target as Obj
       if (o?.mark && (Math.abs(o.scaleX) !== 1 || Math.abs(o.scaleY) !== 1)) rebuildMark(o)
       else changed()
+    })
+    fc.on('mouse:dblclick', e => {
+      const o = e.target as Obj | undefined
+      if (o?.formula && o.selectable) setFormula({ obj: o, spec: o.formula })
     })
     fc.on('text:changed', () => { if (!muted.current) changed({ record: false }) }) // one undo step per edit session…
     fc.on('text:editing:exited', () => { if (!muted.current) changed() })           // …recorded when editing ends
@@ -517,6 +527,32 @@ export function SlideEditor(props: Props) {
     fc.insertAt(layerTopIndex(layer), img)
     if (img.selectable) fc.setActiveObject(img)
     fc.requestRenderAll()
+    refresh()
+  }
+
+  /** A typed formula onto the slide: a new picture in the middle, or in place of the one being changed */
+  async function applyFormula(target: Obj | null, spec: FormulaSpec, r: RenderedFormula) {
+    setFormula(null)
+    const { formulaMediaName } = await import('./formula')
+    const name = await formulaMediaName(r.svg)
+    if (!media.current[name]) addMedia(name, new Blob([r.svg], { type: 'image/svg+xml' }))
+    const fc = fcRef.current!
+    if (!target || !fc.getObjects().includes(target)) {
+      await addImageObject({
+        type: 'Image', uid: nanoid(), mediaName: name, formula: spec,
+        originX: 'center', originY: 'center', left: SLIDE_WIDTH / 2, top: SLIDE_HEIGHT / 2, width: r.width, height: r.height,
+      })
+      return
+    }
+    // same place, size of the letters, layer and flags; only the picture changes
+    const [img] = await enliven([{ ...toSceneObject(target), mediaName: name, formula: spec, width: r.width, height: r.height, cropX: 0, cropY: 0 }], media.current)
+    applyEditorFlags(img)
+    await batch(() => {
+      const i = fc.getObjects().indexOf(target)
+      fc.remove(target)
+      fc.insertAt(i, img)
+    })
+    fc.setActiveObject(img)
     refresh()
   }
 
@@ -993,10 +1029,18 @@ export function SlideEditor(props: Props) {
 
   return (
     <div style={{ display: 'flex', gap: 12, alignItems: 'flex-start' }}>
+      {formula && (
+        <Suspense fallback={null}>
+          <FormulaDialog initial={formula.spec} editing={!!formula.obj}
+            onDone={(spec, r) => applyFormula(formula.obj, spec, r).catch(e => live.current.onError(`Формула не вставилась: ${(e as Error).message}`))}
+            onClose={() => setFormula(null)} />
+        </Suspense>
+      )}
       <div style={{ flex: 1, minWidth: 0 }}>
         {/* Tools */}
         <div style={toolbar}>
           <Tool onClick={() => addText()} title="Текст">T&nbsp;Текст</Tool>
+          <Tool onClick={() => setFormula({ obj: null, spec: { tex: '', color: '#1a1a1a' } })} title="Формула: дроби, корни, степени">∑&nbsp;Формула</Tool>
           <Tool onClick={async () => addFiles(await pickMediaFiles('image/*,application/pdf,.chtrn'))} disabled={!!busy} title="Картинка, страницы PDF или доска Chattern (.chtrn) — её слайды встанут после этого">
             🖼&nbsp;Картинка / PDF
           </Tool>
@@ -1094,7 +1138,10 @@ export function SlideEditor(props: Props) {
             </>
           )}
           {!busy && !cropping && one && <ObjectProps obj={one} pick={pick} set={patch => (one.mark && ('strokeWidth' in patch || 'stroke' in patch) ? rebuildMark(one, patch as Partial<MarkStyle>) : setProp(one, patch))} />}
-          {!busy && !cropping && one instanceof FabricImage && (
+          {!busy && !cropping && one?.formula && (
+            <Tool onClick={() => setFormula({ obj: one, spec: one.formula! })} title="Изменить формулу (или двойной клик по ней)">✎ Изменить формулу</Tool>
+          )}
+          {!busy && !cropping && one instanceof FabricImage && !(one as Obj).formula && (
             <>
               <Tool onClick={() => startCrop(one)} title="Обрезать картинку рамкой">✂ Обрезать</Tool>
               {isCropped(one) && <Tool onClick={() => resetCrop(one)} title="Вернуть картинку целиком">⤢ Целиком</Tool>}
@@ -1287,6 +1334,7 @@ function layerLabel(o: Obj): string {
   if (o.name) return `${o instanceof Group ? '▦' : '•'}  ${o.name}`
   if (o instanceof Group) return `▦  Группа (${o.size()})`
   if (o instanceof Textbox) return `T  ${o.text.replace(/\s+/g, ' ').slice(0, 40) || '(пусто)'}`
+  if (o.formula) return `∑  ${o.formula.tex.replace(/\s+/g, ' ').slice(0, 40)}`
   if (o.mediaName) return `🖼  ${o.mediaName}`
   return ({ rect: '▭  Прямоугольник', ellipse: '◯  Круг', circle: '◯  Круг', line: '╱  Линия', polygon: '⬠  Многоугольник', path: '✏  Рисунок' } as Record<string, string>)[o.type] ?? o.type
 }

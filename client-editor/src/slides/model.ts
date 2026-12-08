@@ -49,6 +49,8 @@ export interface SceneObject {
   pinned?: boolean           // locked in place (background), not selectable in editor
   studentHidden?: boolean    // hidden from students until revealed
   studentDraggable?: boolean // student can move it during the lesson
+  /** Editor-only source of a formula picture (an Image of `formula-*.svg`): reopened on double click */
+  formula?: { tex: string; color: string }
   [key: string]: unknown
 }
 
