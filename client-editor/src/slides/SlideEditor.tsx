@@ -22,6 +22,16 @@ import { loadInto } from './render'
 import { mapObjects, normalizeLayers, type SlideLayer } from './model'
 import { CLIP_MIME, getClip, setClip } from './clipboard'
 import type { FormulaSpec, RenderedFormula } from './formula'
+import { angleMark, distToSegment, figureVertices, labelPlaces, letteringOrder, segmentsOf, ticksMark } from './geometry'
+
+/** Marks set by clicking on a figure: equal angles at a vertex, equal-side ticks on a side */
+type FigureTool = 'angleMark' | 'tickMark'
+const FIGURE_TOOLS: Record<FigureTool, { label: string; icon: string; title: string }> = {
+  angleMark: { label: 'Равные углы', icon: '∠', title: 'Дуга угла: кликните у вершины фигуры (одна, две, три дуги; прямой угол — квадратик)' },
+  tickMark: { label: 'Равные отрезки', icon: '⫽', title: 'Штрихи равенства: кликните у стороны фигуры или у линии' },
+}
+const isFigureTool = (t: unknown): t is FigureTool => t === 'angleMark' || t === 'tickMark'
+const VERTEX_PICK = 40 // slide px around a vertex / side that a click catches
 
 // MathLive + MathJax: fetched on the first «∑ Формула»
 const FormulaDialog = lazy(() => import('./FormulaDialog'))
@@ -59,7 +69,10 @@ export function SlideEditor(props: Props) {
   const [drawing, setDrawing] = useState<null | 'pencil' | 'marker'>(null)
   const [brushes, setBrushes] = useState({ pencil: { color: '#1d4ed8', width: 6 }, marker: { color: '#facc15', width: 24 } })
   // Drawn-by-drag tool (lines, marks, axes), polygon by points, or the slide pipette
-  const [tool, setTool] = useState<null | MarkKind | 'polygon' | 'pipette'>(null)
+  const [tool, setTool] = useState<null | MarkKind | 'polygon' | 'pipette' | FigureTool>(null)
+  const [markCount, setMarkCount] = useState(1) // arcs / ticks: 1, 2, 3 for different equal pairs
+  const markCountRef = useRef(markCount)
+  markCountRef.current = markCount
   const [markStyle, setMarkStyle] = useState<MarkStyle>(DEFAULT_MARK_STYLE)
   const pipetteDone = useRef<((c: string | null) => void) | null>(null)
   const [cropping, setCropping] = useState<{ img: FabricImage; frame: Rect } | null>(null)
@@ -556,6 +569,55 @@ export function SlideEditor(props: Props) {
     refresh()
   }
 
+  /**
+   * Letters at the corners of a figure, outside, as in textbooks (A lower left, then clockwise).
+   * Plain texts: edit, move, recolor as usual. Pressed again (figure stretched, turned) —
+   * its letters are put back at the corners, keeping what they say.
+   */
+  function labelVertices(fig: Obj) {
+    const fc = fcRef.current!
+    const v = figureVertices(fig)
+    if (!v) return
+    const SIZE = 40
+    const places = labelPlaces(v, SIZE * 0.7)
+    const order = letteringOrder(v)
+    const box = fig.getBoundingRect()
+    const near = (o: FabricObject) => {
+      const c = o.getCenterPoint()
+      return c.x > box.left - 150 && c.x < box.left + box.width + 150 && c.y > box.top - 150 && c.y < box.top + box.height + 150
+    }
+    const all = fc.getObjects() as Obj[]
+    const old = (fig.vertexLabels ?? []).map(uid => all.find(o => o.uid === uid)).filter((o): o is Obj => o instanceof Textbox && near(o))
+    const layerOk = layersRef.current.find(l => l.id === fig.layer && !l.locked && !l.editorHidden)
+    const layer = layerOk ? fig.layer! : targetLayer()
+    batch(() => {
+      let labels: Obj[]
+      if (old.length === v.length) {
+        labels = old
+      } else {
+        old.forEach(o => fc.remove(o))
+        // next letters not yet used on this slide by single-letter texts
+        const used = new Set(all.filter(o => o instanceof Textbox).map(o => (o as unknown as Textbox).text.trim()))
+        const free = [...'ABCDEFGHKLMNOPQRSTUVWXYZ'].filter(l => !used.has(l))
+        labels = v.map((_, k) => {
+          const t = new Textbox(free[k] ?? '?', {
+            width: SIZE * 1.6, fontSize: SIZE, fontFamily: 'serif', fontStyle: 'italic', fill: '#1a1a1a', textAlign: 'center',
+            originX: 'center', originY: 'center',
+          }) as Obj
+          t.uid = nanoid()
+          t.layer = layer
+          applyEditorFlags(t)
+          fc.insertAt(layerTopIndex(layer), t)
+          return t
+        })
+      }
+      order.forEach((vi, k) => { labels[k].set({ left: places[vi].x, top: places[vi].y }); labels[k].setCoords() })
+      fig.vertexLabels = labels.map(o => o.uid!)
+      fc.discardActiveObject()
+      selectObjects([fig, ...labels])
+    }).then(refresh)
+  }
+
   function removeObjects(objs: FabricObject[]) {
     const fc = fcRef.current!
     batch(() => {
@@ -816,7 +878,7 @@ export function SlideEditor(props: Props) {
 
   // ---------- drawn-by-drag tools ----------
 
-  function startTool(t: MarkKind | 'polygon') {
+  function startTool(t: MarkKind | 'polygon' | FigureTool) {
     setDrawingMode(null)
     cancelCrop()
     fcRef.current?.discardActiveObject()
@@ -865,8 +927,36 @@ export function SlideEditor(props: Props) {
       setTool(null)
     }
 
+    /** What a click at p would mark: the nearest vertex (angles) or side (ticks) of a figure under it */
+    const figureMark = (p: Point): FabricObject | null => {
+      let best: { d: number; make: () => FabricObject } | null = null
+      const paint = markStyleRef.current
+      const n = markCountRef.current
+      for (const o of fc.getObjects()) {
+        if (o.excludeFromExport || !o.visible) continue
+        if (tool === 'angleMark') {
+          const v = figureVertices(o)
+          v?.forEach((q, i) => {
+            const d = Math.hypot(p.x - q.x, p.y - q.y)
+            if (d < VERTEX_PICK && (!best || d < best.d)) best = { d, make: () => angleMark(v, i, n, paint) }
+          })
+        } else {
+          for (const [a, b] of segmentsOf(o)) {
+            const d = distToSegment(p, a, b)
+            if (d < VERTEX_PICK / 2 && (!best || d < best.d)) best = { d, make: () => ticksMark(a, b, n, paint) }
+          }
+        }
+      }
+      return best ? (best as { make: () => FabricObject }).make() : null
+    }
+
     const down = (e: TPointerEventInfo) => {
       if (tool === 'pipette') { pickPixel(e); return }
+      if (isFigureTool(tool)) {
+        const o = figureMark(e.scenePoint) as Obj | null
+        if (o) { showPreview(null); addShapeObject(o, undefined, false) }
+        return
+      }
       const p = e.scenePoint
       if (tool === 'polygon') {
         if (points.length >= 3 && Math.hypot(p.x - points[0].x, p.y - points[0].y) < 14) { finishPolygon(); return }
@@ -877,22 +967,23 @@ export function SlideEditor(props: Props) {
       start = p
     }
     const move = (e: TPointerEventInfo) => {
+      if (isFigureTool(tool)) { showPreview(figureMark(e.scenePoint)); return }
       if (tool === 'polygon' && points.length) {
         showPreview(new Polyline([...points, e.scenePoint].map(q => ({ x: q.x, y: q.y })), { ...SHAPE_PAINT, fill: 'transparent' }))
         return
       }
-      if (!start || tool === 'pipette' || tool === 'polygon') return
+      if (!start || tool === 'pipette' || tool === 'polygon' || isFigureTool(tool)) return
       showPreview(dragMark(tool, start, e.scenePoint, (e.e as MouseEvent).shiftKey))
     }
     const up = (e: TPointerEventInfo) => {
-      if (!start || tool === 'pipette' || tool === 'polygon') return
+      if (!start || tool === 'pipette' || tool === 'polygon' || isFigureTool(tool)) return
       const end = e.scenePoint
       const s0 = start
       start = null
       showPreview(null)
       if (Math.hypot(end.x - s0.x, end.y - s0.y) < 6) return // a click, not a drag
       const o = dragMark(tool, s0, end, (e.e as MouseEvent).shiftKey) as Obj
-      addShapeObject(o, MARKS[tool].label, false)
+      addShapeObject(o, MARKS[tool as MarkKind].label, false)
     }
     const dbl = () => { if (tool === 'polygon') finishPolygon() }
     const key = (e: KeyboardEvent) => { if (tool === 'polygon' && e.key === 'Enter') finishPolygon() }
@@ -1053,8 +1144,11 @@ export function SlideEditor(props: Props) {
               { key: 'polygon', icon: '⬠', label: 'Многоугольник по точкам', title: 'Кликайте вершины; закончить — двойной клик, Enter или клик в первую точку', on: tool === 'polygon', onClick: () => startTool('polygon') },
             ],
           }]} />
-          <ToolMenu label="╱ Линии" title="Линии, вектор, оси координат" testId="menu-lines" on={!!tool && LINE_MARKS.includes(tool as MarkKind)}
-            sections={[{ items: LINE_MARKS.map(k => markItem(k)) }]} />
+          <ToolMenu label="╱ Линии" title="Линии, вектор, оси координат" testId="menu-lines" on={!!tool && (LINE_MARKS.includes(tool as MarkKind) || isFigureTool(tool))}
+            sections={[
+              { items: LINE_MARKS.map(k => markItem(k)) },
+              { title: 'На чертеже', items: (Object.keys(FIGURE_TOOLS) as FigureTool[]).map(k => ({ key: k, ...FIGURE_TOOLS[k], on: tool === k, onClick: () => startTool(k) })) },
+            ]} />
           <ToolMenu label="⌒ Разбор" title="Разбор предложения и слова" testId="menu-analysis"
             on={!!tool && (SENTENCE_MARKS.includes(tool as MarkKind) || MORPHEME_MARKS.includes(tool as MarkKind))}
             sections={[
@@ -1093,9 +1187,19 @@ export function SlideEditor(props: Props) {
                   onChange={e => setBrushes(b => ({ ...b, [drawing]: { ...b[drawing], width: Number(e.target.value) } }))} />
               </>
             )}
+            {isFigureTool(tool) && (
+              <>
+                <span style={{ fontSize: 12, color: '#1e40af' }}>{FIGURE_TOOLS[tool].title} · Esc — выйти</span>
+                {[1, 2, 3].map(n => (
+                  <Tool key={n} on={markCount === n} onClick={() => setMarkCount(n)} title={`${n} ${tool === 'angleMark' ? (n === 1 ? 'дуга' : 'дуги') : (n === 1 ? 'штрих' : 'штриха')} — для ${['первой', 'второй', 'третьей'][n - 1]} пары равных`}>
+                    {tool === 'angleMark' ? ['⌒', '⌒⌒', '⌒⌒⌒'][n - 1] : ['|', '||', '|||'][n - 1]}
+                  </Tool>
+                ))}
+              </>
+            )}
             {tool && tool !== 'pipette' && tool !== 'polygon' && (
               <>
-                <span style={{ fontSize: 12, color: '#1e40af' }}>{MARKS[tool].label}: {MARKS[tool].title.replace(/^[^—]*— ?/, '') || 'проведите мышкой'} · Esc — выйти</span>
+                {!isFigureTool(tool) && <span style={{ fontSize: 12, color: '#1e40af' }}>{MARKS[tool].label}: {MARKS[tool].title.replace(/^[^—]*— ?/, '') || 'проведите мышкой'} · Esc — выйти</span>}
                 <ColorField value={markStyle.stroke} title="Цвет линии" pick={pick} onChange={c => setMarkStyle(m => ({ ...m, stroke: c }))} />
                 <label style={propLabel}>Толщина
                   <input type="number" min={1} max={20} value={markStyle.strokeWidth} style={numInput}
@@ -1138,6 +1242,9 @@ export function SlideEditor(props: Props) {
             </>
           )}
           {!busy && !cropping && one && <ObjectProps obj={one} pick={pick} set={patch => (one.mark && ('strokeWidth' in patch || 'stroke' in patch) ? rebuildMark(one, patch as Partial<MarkStyle>) : setProp(one, patch))} />}
+          {!busy && !cropping && one && !one.mark && figureVertices(one) && (
+            <Tool onClick={() => labelVertices(one)} title="Буквы у вершин снаружи: A — внизу слева, дальше по часовой. Нажать ещё раз — вернуть буквы к вершинам после растягивания">A·B Подписать вершины</Tool>
+          )}
           {!busy && !cropping && one?.formula && (
             <Tool onClick={() => setFormula({ obj: one, spec: one.formula! })} title="Изменить формулу (или двойной клик по ней)">✎ Изменить формулу</Tool>
           )}
@@ -1291,6 +1398,8 @@ function ObjectProps({ obj, set, pick }: { obj: Obj; set: (patch: Record<string,
           <label style={propLabel}>Цвет <ColorField value={toHex(obj.fill, '#000000')} onChange={c => set({ fill: c })} title="Цвет текста" pick={pick} /></label>
           <Tool on={(obj as Textbox).fontWeight === 'bold'} title="Жирный"
             onClick={() => set({ fontWeight: (obj as Textbox).fontWeight === 'bold' ? 'normal' : 'bold' })}><b>Ж</b></Tool>
+          <Tool on={(obj as Textbox).fontStyle === 'italic'} title="Курсив"
+            onClick={() => set({ fontStyle: (obj as Textbox).fontStyle === 'italic' ? 'normal' : 'italic' })}><i style={{ fontFamily: 'serif' }}>К</i></Tool>
           {(['left', 'center', 'right'] as const).map(a => (
             <Tool key={a} on={(obj as Textbox).textAlign === a} title={{ left: 'По левому краю', center: 'По центру', right: 'По правому краю' }[a]}
               onClick={() => set({ textAlign: a })}>{{ left: '⇤', center: '↔', right: '⇥' }[a]}</Tool>

@@ -51,6 +51,8 @@ export interface SceneObject {
   studentDraggable?: boolean // student can move it during the lesson
   /** Editor-only source of a formula picture (an Image of `formula-*.svg`): reopened on double click */
   formula?: { tex: string; color: string }
+  /** Editor-only: uids of the vertex letters «Подписать вершины» put around this figure (to re-place them) */
+  vertexLabels?: string[]
   [key: string]: unknown
 }
 
