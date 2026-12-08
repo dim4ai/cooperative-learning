@@ -2,7 +2,7 @@
 // The scene is loaded once on mount (keyed by slide id) and emitted upward on
 // every change; Fabric owns the live state in between.
 import { Suspense, lazy, useEffect, useRef, useState } from 'react'
-import { ActiveSelection, Canvas, Ellipse, FabricImage, Group, PencilBrush, Point, Polygon, Polyline, Rect, Textbox, type FabricObject, type TPointerEventInfo } from 'fabric'
+import { ActiveSelection, Canvas, util, Ellipse, FabricImage, Group, PencilBrush, Point, Polygon, Polyline, Rect, Textbox, type FabricObject, type TPointerEventInfo } from 'fabric'
 import type { Scene, SceneObject } from '../types'
 import { SLIDE_HEIGHT, SLIDE_WIDTH } from '../types'
 import { uniqueName, type Media } from '../lessonFile'
@@ -22,6 +22,7 @@ import { loadInto } from './render'
 import { mapObjects, normalizeLayers, type SlideLayer } from './model'
 import { CLIP_MIME, getClip, setClip } from './clipboard'
 import type { FormulaSpec, RenderedFormula } from './formula'
+import { DEFAULT_TABLE, MAX_COLS, MAX_ROWS, buildTable, cellAt, cellBox, resizeCells, type TableSpec } from './table'
 import { angleMark, distToSegment, figureVertices, labelPlaces, letteringOrder, segmentsOf, ticksMark } from './geometry'
 
 /** Marks set by clicking on a figure: equal angles at a vertex, equal-side ticks on a side */
@@ -94,6 +95,11 @@ export function SlideEditor(props: Props) {
   const [dropping, setDropping] = useState(false)
   // Formula being typed: a new one (obj null) or an existing picture being changed
   const [formula, setFormula] = useState<{ obj: Obj | null; spec: FormulaSpec } | null>(null)
+  // Text of a table cell being typed (an input laid over the cell)
+  type CellEdit = { obj: Obj; index: number; value: string; box: { left: number; top: number; width: number; height: number; font: number } }
+  const [cellEdit, setCellEditState] = useState<CellEdit | null>(null)
+  const cellEditRef = useRef<CellEdit | null>(null) // Enter removes the input, and its blur must not finish it twice
+  const setCellEdit = (v: CellEdit | null) => { cellEditRef.current = v; setCellEditState(v) }
 
   // Latest props for Fabric/window handlers
   const live = useRef(props)
@@ -294,11 +300,13 @@ export function SlideEditor(props: Props) {
       if (muted.current) return
       const o = e.target as Obj
       if (o?.mark && (Math.abs(o.scaleX) !== 1 || Math.abs(o.scaleY) !== 1)) rebuildMark(o)
+      else if (o?.table && (Math.abs(o.scaleX) !== 1 || Math.abs(o.scaleY) !== 1)) rebuildTable(o)
       else changed()
     })
     fc.on('mouse:dblclick', e => {
       const o = e.target as Obj | undefined
       if (o?.formula && o.selectable) setFormula({ obj: o, spec: o.formula })
+      else if (o?.table && o.selectable) editCellAt(o, e.scenePoint)
     })
     fc.on('text:changed', () => { if (!muted.current) changed({ record: false }) }) // one undo step per edit session…
     fc.on('text:editing:exited', () => { if (!muted.current) changed() })           // …recorded when editing ends
@@ -1139,6 +1147,78 @@ export function SlideEditor(props: Props) {
   markStyleRef.current = markStyle
 
   /** A resized mark is redrawn at its new size (a wavy line stays wavy instead of stretching) */
+  // ---------- tables ----------
+
+  function addTable() {
+    const t = buildTable(DEFAULT_TABLE) as Obj
+    t.set({ left: SLIDE_WIDTH / 2, top: SLIDE_HEIGHT / 2 })
+    add(t)
+  }
+
+  /** The table again from its recipe (+ patch); stretched — at its new size, lines and letters unscaled */
+  function rebuildTable(o: Obj, patch: Partial<TableSpec> = {}): Promise<Obj> {
+    const fc = fcRef.current!
+    if (!fc.getObjects().includes(o)) return Promise.resolve(o) // already replaced (undo, a field's own undo)
+    const t = o.table!
+    const spec: TableSpec = { ...t, w: t.w * Math.abs(o.scaleX), h: t.h * Math.abs(o.scaleY), ...patch }
+    const fresh = buildTable(spec) as Obj
+    const c = o.getCenterPoint()
+    fresh.set({ left: c.x, top: c.y, angle: o.angle, opacity: o.opacity })
+    Object.assign(fresh, { uid: o.uid, layer: o.layer, name: o.name, pinned: o.pinned, studentHidden: o.studentHidden, studentDraggable: o.studentDraggable })
+    return batch(() => {
+      const i = fc.getObjects().indexOf(o)
+      fc.discardActiveObject()
+      fc.remove(o)
+      applyEditorFlags(fresh)
+      fc.insertAt(i, fresh)
+      fc.setActiveObject(fresh)
+    }).then(() => { refresh(); return fresh })
+  }
+
+  /** Center of the table's grid inside the group (texts taller than a cell may shift the group's own center) */
+  function tableOrigin(o: Obj) {
+    const grid = (o as unknown as Group).getObjects().find(c => c.type === 'path')
+    return { x: grid?.left ?? 0, y: grid?.top ?? 0 }
+  }
+
+  function editCellAt(o: Obj, p: Point) {
+    const local = util.transformPoint(p, util.invertTransform(o.calcTransformMatrix()))
+    const g = tableOrigin(o)
+    const i = cellAt(o.table!, local.x - g.x, local.y - g.y)
+    if (i >= 0) editCell(o, i)
+  }
+
+  function editCell(o: Obj, index: number) {
+    const fc = fcRef.current!
+    const t = o.table!
+    const b = cellBox(t, index)
+    const g = tableOrigin(o)
+    const center = util.transformPoint(new Point(b.x + g.x, b.y + g.y), o.calcTransformMatrix())
+    const r = fc.upperCanvasEl.getBoundingClientRect()
+    const z = fc.getZoom()
+    const sx = Math.abs(o.scaleX) * z, sy = Math.abs(o.scaleY) * z
+    setCellEdit({
+      obj: o, index, value: t.cells[index] ?? '',
+      box: { left: r.left + center.x * z - (b.w * sx) / 2, top: r.top + center.y * z - (b.h * sy) / 2, width: b.w * sx, height: b.h * sy, font: t.fontSize * sy },
+    })
+  }
+
+  /** Enter/blur — keep the text; Tab — keep and go to the next cell (Shift+Tab — previous) */
+  async function finishCell(value: string | null, step = 0) {
+    const ed = cellEditRef.current
+    if (!ed) return
+    setCellEdit(null)
+    let o = ed.obj
+    const t = o.table!
+    if (value !== null && value !== (t.cells[ed.index] ?? '')) {
+      const cells = [...t.cells]
+      cells[ed.index] = value
+      o = await rebuildTable(o, { cells })
+    }
+    const next = ed.index + step
+    if (step && next >= 0 && next < t.cols * t.rows) editCell(o, next)
+  }
+
   function rebuildMark(o: Obj, style?: Partial<MarkStyle>) {
     const fc = fcRef.current!
     const m = o.mark!
@@ -1221,6 +1301,22 @@ export function SlideEditor(props: Props) {
 
   return (
     <div style={{ display: 'flex', gap: 12, alignItems: 'flex-start' }}>
+      {cellEdit && (
+        <textarea key={`${cellEdit.obj.uid}:${cellEdit.index}`} autoFocus data-testid="cell-edit" defaultValue={cellEdit.value}
+          onFocus={e => e.currentTarget.select()}
+          onKeyDown={e => {
+            e.stopPropagation()
+            if (e.key === 'Escape') { e.preventDefault(); finishCell(null) }
+            else if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); finishCell(e.currentTarget.value) }
+            else if (e.key === 'Tab') { e.preventDefault(); finishCell(e.currentTarget.value, e.shiftKey ? -1 : 1) }
+          }}
+          onBlur={e => finishCell(e.currentTarget.value)}
+          style={{
+            position: 'fixed', left: cellEdit.box.left, top: cellEdit.box.top, width: cellEdit.box.width, height: cellEdit.box.height,
+            fontSize: cellEdit.box.font, fontFamily: 'sans-serif', textAlign: 'center', padding: 4, boxSizing: 'border-box',
+            border: '2px solid #4a90e2', borderRadius: 2, background: '#fff', resize: 'none', zIndex: 50, lineHeight: 1.16,
+          }} />
+      )}
       {formula && (
         <Suspense fallback={null}>
           <FormulaDialog initial={formula.spec} editing={!!formula.obj}
@@ -1241,6 +1337,7 @@ export function SlideEditor(props: Props) {
               { key: 'rect', icon: '▭', label: 'Прямоугольник', onClick: addRect },
               { key: 'ellipse', icon: '◯', label: 'Круг', onClick: addEllipse },
               ...(Object.keys(SHAPES) as ShapeKind[]).map(k => ({ key: k, icon: SHAPES[k].icon, label: SHAPES[k].label, onClick: () => addShape(k) })),
+              { key: 'table', icon: '▦', label: 'Таблица', title: 'Равные клетки и шапка; текст — двойным кликом по клетке. В уроке это просто рисунок', onClick: addTable },
               { key: 'arrow', icon: '➜', label: 'Стрелка', onClick: addArrow },
               { key: 'polygon', icon: '⬠', label: 'Многоугольник по точкам', title: 'Кликайте вершины; закончить — двойной клик, Enter или клик в первую точку', on: tool === 'polygon', onClick: () => startTool('polygon') },
             ],
@@ -1350,6 +1447,38 @@ export function SlideEditor(props: Props) {
           {!busy && !cropping && one && !one.mark && figureVertices(one) && (
             <Tool onClick={() => labelVertices(one)} title="Буквы у вершин снаружи: A — внизу слева, дальше по часовой. Нажать ещё раз — вернуть буквы к вершинам после растягивания">A·B Подписать вершины</Tool>
           )}
+          {!busy && !cropping && one?.table && (() => {
+            const t = one.table
+            const patch = (p: Partial<TableSpec>) => rebuildTable(one, p)
+            const resize = (cols: number, rows: number) => patch({ cols, rows, cells: resizeCells(t, cols, rows) })
+            return (
+              <>
+                <label style={propLabel}>Столбцы
+                  <input type="number" min={1} max={MAX_COLS} value={t.cols} style={numInput} data-testid="table-cols"
+                    onChange={e => resize(Math.max(1, Math.min(MAX_COLS, Number(e.target.value) || 1)), t.rows)} />
+                </label>
+                <label style={propLabel}>Строки
+                  <input type="number" min={1} max={MAX_ROWS} value={t.rows} style={numInput} data-testid="table-rows"
+                    onChange={e => resize(t.cols, Math.max(1, Math.min(MAX_ROWS, Number(e.target.value) || 1)))} />
+                </label>
+                <label style={propLabel}>Шапка
+                  <input type="checkbox" checked={t.header} onChange={e => patch({ header: e.target.checked })} />
+                  {t.header && <ColorField value={t.headerFill} onChange={c => patch({ headerFill: c })} title="Цвет шапки" pick={pick} />}
+                </label>
+                <label style={propLabel}>Текст
+                  <input type="number" min={10} max={120} value={t.fontSize} style={numInput}
+                    onChange={e => patch({ fontSize: Math.max(10, Math.min(120, Number(e.target.value) || 10)) })} />
+                  <ColorField value={t.color} onChange={c => patch({ color: c })} title="Цвет текста" pick={pick} />
+                </label>
+                <label style={propLabel}>Линии
+                  <ColorField value={t.stroke} onChange={c => patch({ stroke: c })} title="Цвет линий" pick={pick} />
+                  <input type="number" min={1} max={12} value={t.strokeWidth} style={numInput}
+                    onChange={e => patch({ strokeWidth: Math.max(1, Math.min(12, Number(e.target.value) || 1)) })} />
+                </label>
+                <span style={{ fontSize: 12, color: '#6b7280' }}>Текст — двойной клик по клетке, Tab — следующая</span>
+              </>
+            )
+          })()}
           {!busy && !cropping && one?.formula && (
             <Tool onClick={() => setFormula({ obj: one, spec: one.formula! })} title="Изменить формулу (или двойной клик по ней)">✎ Изменить формулу</Tool>
           )}
@@ -1550,6 +1679,7 @@ function ObjectProps({ obj, set, pick }: { obj: Obj; set: (patch: Record<string,
 
 function layerLabel(o: Obj): string {
   if (o.name) return `${o instanceof Group ? '▦' : '•'}  ${o.name}`
+  if (o.table) return `▦  Таблица ${o.table.cols}×${o.table.rows}`
   if (o instanceof Group) return `▦  Группа (${o.size()})`
   if (o instanceof Textbox) return `T  ${o.text.replace(/\s+/g, ' ').slice(0, 40) || '(пусто)'}`
   if (o.formula) return `∑  ${o.formula.tex.replace(/\s+/g, ' ').slice(0, 40)}`
