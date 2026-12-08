@@ -8,6 +8,7 @@ import { packLesson, unpackLesson, suggestedFileName, type Media, type LoadedLes
 import { pickLessonFile, saveLessonFile, canSaveInPlace } from './fileAccess'
 import { FeedbackDialog } from './Feedback'
 import { ImportDialog } from './ImportDialog'
+import { SubjectContext } from './slides/toolset'
 import { copyBlocks } from './importBlocks'
 import { loadDraft, saveDraft } from './draft'
 import { HomeLink } from './HomeLink'
@@ -312,10 +313,12 @@ export default function App() {
 
       {/* Right: editor area */}
       <div style={{ flex: 1, overflow: 'auto', background: '#f6efe4' }}>
+        <SubjectContext.Provider value={meta.subject}>
         {selected
           ? <BlockCard key={selected.id} block={selected} earlier={blocks.slice(0, blocks.indexOf(selected)).filter(isWorkBlock)} media={media} onAddMedia={addMedia} onChange={updateBlock} onUpdate={fn => updateBlockWith(selected.id, fn)} onDelete={() => deleteBlock(selected.id)} onError={t => flash(t, true)} />
           : <MetaPanel meta={meta} onChange={m => { setMeta(m); setDirty(true) }} />
         }
+        </SubjectContext.Provider>
       </div>
 
       {feedback && (

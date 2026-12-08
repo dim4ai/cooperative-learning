@@ -1,7 +1,8 @@
 // Editor of one slide: Fabric canvas + toolbar + properties + layers panel.
 // The scene is loaded once on mount (keyed by slide id) and emitted upward on
 // every change; Fabric owns the live state in between.
-import { Suspense, lazy, useEffect, useRef, useState } from 'react'
+import { Suspense, lazy, useContext, useEffect, useRef, useState } from 'react'
+import { SubjectContext, TOOLSETS, loadToolsetChoice, saveToolsetChoice, toolsetFor, type Toolset, type ToolsetChoice } from './toolset'
 import { ActiveSelection, Canvas, util, Ellipse, FabricImage, Group, PencilBrush, Point, Polygon, Polyline, Rect, Textbox, type FabricObject, type TPointerEventInfo } from 'fabric'
 import type { Scene, SceneObject } from '../types'
 import { SLIDE_HEIGHT, SLIDE_WIDTH } from '../types'
@@ -13,7 +14,7 @@ import {
 } from './scene'
 import { DEFAULT_PAPER_COLOR, PAPERS, applyPaper } from './paper'
 import {
-  DEFAULT_MARK_STYLE, LINE_MARKS, MARKS, MORPHEME_MARKS, SENTENCE_MARKS, SHAPES, buildMark, buildShape, markHeight,
+  DEFAULT_MARK_STYLE, MARKS, MORPHEME_MARKS, SENTENCE_MARKS, SHAPES, buildMark, buildShape, markHeight,
   type MarkKind, type MarkStyle, type ShapeKind,
 } from './marks'
 import { ColorField, ToolMenu, screenPipette, type PickColor } from './controls'
@@ -32,6 +33,7 @@ const FIGURE_TOOLS: Record<FigureTool, { label: string; icon: string; title: str
   tickMark: { label: 'Равные отрезки', icon: '⫽', title: 'Штрихи равенства: кликните у стороны фигуры или у линии' },
 }
 const isFigureTool = (t: unknown): t is FigureTool => t === 'angleMark' || t === 'tickMark'
+const BASIC_LINES: MarkKind[] = ['line', 'arrow', 'segment', 'dashed']
 const VERTEX_PICK = 40 // slide px around a vertex / side that a click catches
 
 type AlignHow = 'left' | 'hcenter' | 'right' | 'top' | 'vcenter' | 'bottom' | 'hspread' | 'vspread'
@@ -88,6 +90,9 @@ export function SlideEditor(props: Props) {
   const [expanded, setExpanded] = useState<Set<string>>(new Set())
   const [renaming, setRenaming] = useState<string | null>(null)
   const [active, setActive] = useState<Obj[]>([])
+  const subject = useContext(SubjectContext)
+  const [toolsetChoice, setToolsetChoice] = useState<ToolsetChoice>(loadToolsetChoice)
+  const toolset: Toolset = toolsetChoice === 'auto' ? toolsetFor(subject) : toolsetChoice
   // the mode belongs to the selected table: leave it when the selection changes to something else
   useEffect(() => { if (!(active.length === 1 && active[0].table)) setMergeMode(false) }, [active])
   const [, force] = useState(0)
@@ -1399,6 +1404,9 @@ export function SlideEditor(props: Props) {
     changed()
   }
 
+  const markTool = (k: MarkKind) => (
+    <Tool key={k} on={tool === k} onClick={() => startTool(k)} title={MARKS[k].title}>{MARKS[k].icon}&nbsp;{MARKS[k].label}</Tool>
+  )
   const markItem = (k: MarkKind) => ({ key: k, icon: MARKS[k].icon, label: MARKS[k].label, title: MARKS[k].title, on: tool === k, onClick: () => startTool(k) })
 
   // ---------- render ----------
@@ -1433,10 +1441,9 @@ export function SlideEditor(props: Props) {
         </Suspense>
       )}
       <div style={{ flex: 1, minWidth: 0 }}>
-        {/* Tools */}
+        {/* Tools: the basic row */}
         <div style={toolbar}>
           <Tool onClick={() => addText()} title="Текст">T&nbsp;Текст</Tool>
-          <Tool onClick={() => setFormula({ obj: null, spec: { tex: '', color: '#1a1a1a' } })} title="Формула: дроби, корни, степени">∑&nbsp;Формула</Tool>
           <Tool onClick={async () => addFiles(await pickMediaFiles('image/*,application/pdf,.chtrn'))} disabled={!!busy} title="Картинка, страницы PDF или доска Chattern (.chtrn) — её слайды встанут после этого">
             🖼&nbsp;Картинка / PDF
           </Tool>
@@ -1445,22 +1452,13 @@ export function SlideEditor(props: Props) {
               { key: 'rect', icon: '▭', label: 'Прямоугольник', onClick: addRect },
               { key: 'ellipse', icon: '◯', label: 'Круг', onClick: addEllipse },
               ...(Object.keys(SHAPES) as ShapeKind[]).map(k => ({ key: k, icon: SHAPES[k].icon, label: SHAPES[k].label, onClick: () => addShape(k) })),
-              { key: 'table', icon: '▦', label: 'Таблица', title: 'Равные клетки и шапка; текст — двойным кликом по клетке. В уроке это просто рисунок', onClick: addTable },
+              { key: 'table', icon: '▦', label: 'Таблица', title: 'Текст — двойным кликом по клетке; линии тянутся, клетки объединяются. В уроке это просто рисунок', onClick: addTable },
               { key: 'arrow', icon: '➜', label: 'Стрелка', onClick: addArrow },
               { key: 'polygon', icon: '⬠', label: 'Многоугольник по точкам', title: 'Кликайте вершины; закончить — двойной клик, Enter или клик в первую точку', on: tool === 'polygon', onClick: () => startTool('polygon') },
             ],
           }]} />
-          <ToolMenu label="╱ Линии" title="Линии, вектор, оси координат" testId="menu-lines" on={!!tool && (LINE_MARKS.includes(tool as MarkKind) || isFigureTool(tool))}
-            sections={[
-              { items: LINE_MARKS.map(k => markItem(k)) },
-              { title: 'На чертеже', items: (Object.keys(FIGURE_TOOLS) as FigureTool[]).map(k => ({ key: k, ...FIGURE_TOOLS[k], on: tool === k, onClick: () => startTool(k) })) },
-            ]} />
-          <ToolMenu label="⌒ Разбор" title="Разбор предложения и слова" testId="menu-analysis"
-            on={!!tool && (SENTENCE_MARKS.includes(tool as MarkKind) || MORPHEME_MARKS.includes(tool as MarkKind))}
-            sections={[
-              { title: 'Члены предложения — проведите под словом', items: SENTENCE_MARKS.map(k => markItem(k)) },
-              { title: 'Состав слова', items: MORPHEME_MARKS.map(k => markItem(k)) },
-            ]} />
+          <ToolMenu label="╱ Линии" title="Линия, вектор, отрезок, пунктир" testId="menu-lines" on={!!tool && BASIC_LINES.includes(tool as MarkKind)}
+            sections={[{ items: BASIC_LINES.map(k => markItem(k)) }]} />
           <Tool on={drawing === 'pencil'} onClick={() => setDrawingMode(drawing === 'pencil' ? null : 'pencil')} title="Карандаш (Shift — прямая, Esc — выйти)">✏&nbsp;Карандаш</Tool>
           <Tool on={drawing === 'marker'} onClick={() => setDrawingMode(drawing === 'marker' ? null : 'marker')} title="Маркер: полупрозрачный, для выделения (Shift — прямая, Esc — выйти)">🖍&nbsp;Маркер</Tool>
           <span style={{ flex: 1 }} />
@@ -1475,6 +1473,31 @@ export function SlideEditor(props: Props) {
           </select>
           {pageRef.current.paper && pageRef.current.paper !== 'none' && (
             <ColorField value={toHex(pageRef.current.paperColor, DEFAULT_PAPER_COLOR)} onChange={c => setPage({ paperColor: c })} title="Цвет линий разметки" pick={pick} />
+          )}
+        </div>
+
+        {/* Tools: the subject row */}
+        <div style={{ ...toolbar, background: '#f3f4f6' }} data-testid="subject-tools">
+          <select value={toolsetChoice} onChange={e => { const v = e.target.value as ToolsetChoice; setToolsetChoice(v); saveToolsetChoice(v) }}
+            title="Набор инструментов: по предмету урока (поле «Предмет» в описании) или свой" data-testid="toolset" style={{ ...numInput, width: 'auto' }}>
+            <option value="auto">{subject.trim() ? `По предмету: ${TOOLSETS[toolsetFor(subject)]}` : 'По предмету урока: все'}</option>
+            {(Object.keys(TOOLSETS) as Toolset[]).map(k => <option key={k} value={k}>{TOOLSETS[k]}</option>)}
+          </select>
+          {(toolset === 'math' || toolset === 'science' || toolset === 'all') && (
+            <Tool onClick={() => setFormula({ obj: null, spec: { tex: '', color: '#1a1a1a' } })} title="Формула: дроби, корни, степени">∑&nbsp;Формула</Tool>
+          )}
+          {(toolset === 'math' || toolset === 'science' || toolset === 'all') && markTool('axes')}
+          {toolset === 'science' && markTool('arrow')}
+          {(toolset === 'math' || toolset === 'all') && (Object.keys(FIGURE_TOOLS) as FigureTool[]).map(k => (
+            <Tool key={k} on={tool === k} onClick={() => startTool(k)} title={FIGURE_TOOLS[k].title}>{FIGURE_TOOLS[k].icon}&nbsp;{FIGURE_TOOLS[k].label}</Tool>
+          ))}
+          {(toolset === 'russian' || toolset === 'all') && (
+            <ToolMenu label="⌒ Члены предложения" title="Проведите под словом" testId="menu-sentence" on={!!tool && SENTENCE_MARKS.includes(tool as MarkKind)}
+              sections={[{ title: 'Проведите под словом', items: SENTENCE_MARKS.map(k => markItem(k)) }]} />
+          )}
+          {(toolset === 'russian' || toolset === 'all') && (
+            <ToolMenu label="⌒ Состав слова" title="Приставка, корень, суффикс, окончание, основа" testId="menu-morpheme" on={!!tool && MORPHEME_MARKS.includes(tool as MarkKind)}
+              sections={[{ items: MORPHEME_MARKS.map(k => markItem(k)) }]} />
           )}
         </div>
 
