@@ -1,6 +1,7 @@
 // Lessons with a class are paused for now: the screens stay as they are to look at, but nothing they do reaches
-// the server — its fetches are stopped here and the socket never connects (socket.ts). To bring them back: false
-export const PAUSED = true;
+// the server — its fetches are stopped here and the socket never connects (socket.ts). To bring them back:
+// VITE_CLASS_LESSONS=on (.env on dev; the build's env in .github/workflows/deploy.yml for co-learn.ru)
+export const PAUSED = import.meta.env.VITE_CLASS_LESSONS !== 'on';
 
 const API = import.meta.env.VITE_API_URL as string;
 

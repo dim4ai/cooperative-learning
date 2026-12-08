@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { DEMO_MODES, ModeButton, columnStyle, mainButton, screenStyle, type DemoStart, type VideoMode } from './MediaSetup';
 import { MediaCheck, saveMediaPrefs, type MediaPrefs } from './mediaCheck';
 import { PAUSED } from './paused';
+import { TERMS_VERSION, TermsCheckbox } from './terms';
 
 const API = import.meta.env.VITE_API_URL;
 const TOKEN_KEY = 'demoBooking'; // a booking has no account: this token is the only way back to it
@@ -41,6 +42,7 @@ function refusalText(error: string, seconds: number): string {
   if (error === 'ip busy') return 'С вашего интернет-адреса уже есть бронь. В школе адрес обычно общий на всех';
   if (error === 'barred') return `Прошлая бронь с этого адреса осталась пустой. Новую можно сделать через ${Math.ceil(seconds / 3600)} ч`;
   if (error === 'no slots') return 'Это время только что заняли, выберите другое';
+  if (error === 'terms') return 'Соглашение для учителей обновилось — обновите страницу';
   return 'Не удалось забронировать, попробуйте ещё раз';
 }
 
@@ -51,6 +53,7 @@ function Picker({ onBooked, onBack }: { onBooked: (token: string, b: Booking) =>
   const [chosen, setChosen] = useState<number | null>(null);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState('');
+  const [agreed, setAgreed] = useState(false);
 
   async function load() {
     try {
@@ -72,14 +75,14 @@ function Picker({ onBooked, onBack }: { onBooked: (token: string, b: Booking) =>
   const isFree = (s: Slot) => videoMode === 'none' ? s.none : s.teacher;
 
   async function book() {
-    if (PAUSED) return;
+    if (PAUSED || !agreed) return;
     setSending(true);
     setError('');
     try {
       const res = await fetch(`${API}/demo/bookings`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ startsAt: chosen, videoMode }),
+        body: JSON.stringify({ startsAt: chosen, videoMode, acceptTerms: TERMS_VERSION }),
       });
       const body = await res.json().catch(() => ({}));
       if (!res.ok || !body.token) {
@@ -117,7 +120,8 @@ function Picker({ onBooked, onBack }: { onBooked: (token: string, b: Booking) =>
               style={chip(chosen === s.startsAt, isFree(s))}>{timeText(s.startsAt)}</button>
           ))}
         </div>
-        <button data-testid="booking-submit" onClick={book} disabled={PAUSED || chosen === null || sending} style={{ ...mainButton, opacity: PAUSED || chosen === null || sending ? 0.5 : 1 }}>
+        <TermsCheckbox checked={agreed} onChange={setAgreed} width={460} />
+        <button data-testid="booking-submit" onClick={book} disabled={PAUSED || !agreed || chosen === null || sending} style={{ ...mainButton, opacity: PAUSED || !agreed || chosen === null || sending ? 0.5 : 1 }}>
           {sending ? 'Бронируем…' : 'Забронировать'}
         </button>
         {error && <div data-testid="booking-error" style={{ color: '#e74c3c', fontSize: 13, textAlign: 'center' }}>{error}</div>}

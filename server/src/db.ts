@@ -16,6 +16,7 @@ export interface Teacher {
   email: string;
   name: string;
   sessionVersion: number;
+  termsVersion: string | null; // the edition of the teachers' agreement this teacher accepted (null: none yet)
 }
 
 // The browser turns the password into an auth key (PBKDF2, then HKDF — journalCrypto.ts in
@@ -37,7 +38,7 @@ const hashAuthKey = async (authKey: string) => AUTH_V2 + await bcrypt.hash(authK
 // sends the password once together with the auth key, and the hash is replaced.
 export async function verifyTeacher(email: string, authKey: string, password?: string): Promise<Teacher | 'upgrade' | null> {
   const { rows } = await pool.query(
-    'SELECT id, email, name, password_hash, session_version FROM teachers WHERE email = $1',
+    'SELECT id, email, name, password_hash, session_version, terms_version FROM teachers WHERE email = $1',
     [email]
   );
   const row = rows[0];
@@ -54,18 +55,23 @@ export async function verifyTeacher(email: string, authKey: string, password?: s
     'UPDATE teachers SET session_version = session_version + 1 WHERE id = $1 RETURNING session_version',
     [row.id]
   );
-  return { id: row.id, email: row.email, name: row.name, sessionVersion: updated[0].session_version };
+  return { id: row.id, email: row.email, name: row.name, sessionVersion: updated[0].session_version, termsVersion: row.terms_version ?? null };
 }
 
-export async function getTeacherSessionVersion(teacherId: number): Promise<number | null> {
-  const { rows } = await pool.query('SELECT session_version FROM teachers WHERE id = $1', [teacherId]);
-  return rows[0]?.session_version ?? null;
+export async function getTeacherSession(teacherId: number): Promise<{ sessionVersion: number; termsVersion: string | null } | null> {
+  const { rows } = await pool.query('SELECT session_version, terms_version FROM teachers WHERE id = $1', [teacherId]);
+  return rows[0] ? { sessionVersion: rows[0].session_version, termsVersion: rows[0].terms_version ?? null } : null;
+}
+
+/** The teacher ticked «I accept the agreement» for this edition: when, and which one, is the proof */
+export async function acceptTerms(teacherId: number, version: string): Promise<void> {
+  await pool.query('UPDATE teachers SET terms_version = $1, terms_accepted_at = now() WHERE id = $2', [version, teacherId]);
 }
 
 export async function createTeacher(email: string, password: string, name: string): Promise<Teacher> {
   const password_hash = await bcrypt.hash(password, 10);
   const { rows } = await pool.query(
-    'INSERT INTO teachers (email, password_hash, name) VALUES ($1, $2, $3) RETURNING id, email, name, session_version AS "sessionVersion"',
+    'INSERT INTO teachers (email, password_hash, name) VALUES ($1, $2, $3) RETURNING id, email, name, session_version AS "sessionVersion", terms_version AS "termsVersion"',
     [email, password_hash, name]
   );
   return rows[0];
@@ -179,6 +185,12 @@ export async function migrate(): Promise<void> {
     hasPasswordReset = true;
   } catch (e) {
     console.error('!!! DB migration failed (password reset is off):', e);
+  }
+  try {
+    await pool.query(`ALTER TABLE teachers ADD COLUMN IF NOT EXISTS terms_version text,
+      ADD COLUMN IF NOT EXISTS terms_accepted_at timestamptz`);
+  } catch (e) {
+    console.error('!!! DB migration failed (teachers: terms):', e);
   }
   try {
     await pool.query(`ALTER TABLE lessons ADD COLUMN IF NOT EXISTS video_mode text NOT NULL DEFAULT 'all'

@@ -15,7 +15,7 @@ async function demoLesson(ip) {
   const { body: { slots } } = await j('/demo/slots')
   // the nearest slot, open now (its window starts 15 min early); no video needed for these checks
   const slot = slots.find((s) => s.none)
-  const b = await j('/demo/bookings', { method: 'POST', body: JSON.stringify({ startsAt: slot.startsAt, videoMode: 'none' }), headers: { 'x-forwarded-for': ip } })
+  const b = await j('/demo/bookings', { method: 'POST', body: JSON.stringify({ startsAt: slot.startsAt, videoMode: 'none', acceptTerms: '2026-12-06' }), headers: { 'x-forwarded-for': ip } })
   if (!b.body.token) throw new Error('booking ' + b.status + ' ' + JSON.stringify(b.body))
   const auth = { authorization: 'Bearer ' + b.body.token }
   const e = await j('/demo/bookings/mine/enter', { method: 'POST', headers: auth })

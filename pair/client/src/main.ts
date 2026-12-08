@@ -88,6 +88,18 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, attrs: Record<string,
 const HOME = location.hostname.endsWith('.cz.d4-space.ru') ? 'https://landing.co-learn.cz.d4-space.ru/' : 'https://co-learn.ru/'
 const homeLink = `<a class="home-link" href="${HOME}">← На главную co-learn</a>`
 const AUTOJOIN = 'pair.autojoin'
+// The teachers' agreement (an offer, with the commission to process the student's data): the teacher accepts it
+// before the lesson. Its edition, the same as in server/src/index.ts of the main app — see there
+const TERMS_VERSION = '2026-12-06'
+const TERMS_KEY = 'pair.terms' // the edition accepted in this browser: the box is ticked already next time
+
+function termsAccepted() {
+  try {
+    return localStorage.getItem(TERMS_KEY) === TERMS_VERSION
+  } catch {
+    return false
+  }
+}
 
 function toStart() {
   location.href = location.pathname + location.search
@@ -159,6 +171,12 @@ function joinScreen(entry: Entry) {
       <label>Ваше имя (будет отображаться на уроке)
         <input id="name" maxlength="40" autocomplete="name" placeholder="${teacher ? 'Например, Анна Сергеевна' : 'Например, Павел'}">
       </label>
+      ${
+        teacher
+          ? `<label class="terms"><input type="checkbox" id="terms"${termsAccepted() ? ' checked' : ''}>
+        <span>Я принимаю <a href="${HOME}terms.html" target="_blank" rel="noopener">соглашение для учителей</a></span></label>`
+          : ''
+      }
       <button class="primary" id="join">Войти</button>
       <p class="hint">Браузер спросит доступ к камере и микрофону. Без них доска тоже работает.</p>
       <p class="write-us"><button type="button" class="link-button" id="other">Другое занятие: новое или по коду</button></p>
@@ -176,14 +194,28 @@ function joinScreen(entry: Entry) {
   }
   const input = app.querySelector<HTMLInputElement>('#name')!
   input.value = savedName()
+  const terms = app.querySelector<HTMLInputElement>('#terms')
+  const join = app.querySelector<HTMLButtonElement>('#join')!
+  const agreed = () => !terms || terms.checked
+  const showAgreed = () => {
+    join.disabled = !agreed()
+  }
+  terms?.addEventListener('change', showAgreed)
+  showAgreed()
   const go = () => {
+    if (!agreed()) return
+    if (terms) {
+      try {
+        localStorage.setItem(TERMS_KEY, TERMS_VERSION)
+      } catch {}
+    }
     const name = input.value.trim()
     try {
       localStorage.setItem('pair.name', name)
     } catch {}
     lesson(entry, name)
   }
-  app.querySelector('#join')!.addEventListener('click', go)
+  join.addEventListener('click', go)
   input.addEventListener('keydown', (e) => e.key === 'Enter' && go())
   input.focus()
   // «Вернуться на занятие» after leaving: straight back in, the name is already known

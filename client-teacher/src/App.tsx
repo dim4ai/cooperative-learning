@@ -32,6 +32,7 @@ import { LocalMediaSync, loadMediaPrefs, saveMediaPrefs, captureOptions } from '
 import type { MediaPrefs } from './mediaCheck';
 import { playStageBeep } from './beep';
 import { PAUSED } from './paused';
+import { TERMS_VERSION, TermsCheckbox } from './terms';
 
 interface LivekitInfo {
   url: string;
@@ -357,14 +358,22 @@ function LoginForm({ onLogin, onDemo }: { onLogin: (teacher: Teacher, token: str
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const [forgot, setForgot] = useState(false);
+  // the server asked for the agreement: first login, or a new edition of it since the last one
+  const [needTerms, setNeedTerms] = useState(false);
+  const [agreed, setAgreed] = useState(false);
 
   async function submit() {
-    if (PAUSED || !email.trim() || !password) return;
+    if (PAUSED || !email.trim() || !password || (needTerms && !agreed)) return;
     setError('');
     setLoading(true);
     try {
-      const result = await logIn(email, password);
+      const result = await logIn(email, password, needTerms && agreed ? TERMS_VERSION : undefined);
       if (!result.ok) {
+        if (result.error === 'terms') {
+          setNeedTerms(true);
+          setError(needTerms ? 'Соглашение обновилось — обновите страницу' : 'Чтобы войти, примите соглашение для учителей');
+          return;
+        }
         setError(result.error === 'tooMany' ? 'Слишком много попыток — подождите минуту и попробуйте снова' : 'Неверный email или пароль');
         return;
       }
@@ -402,8 +411,9 @@ function LoginForm({ onLogin, onDemo }: { onLogin: (teacher: Teacher, token: str
         onKeyDown={e => { if (e.key === 'Enter') submit(); }}
         style={formInputStyle}
       />
+      {needTerms && <TermsCheckbox checked={agreed} onChange={setAgreed} />}
       {error && <div style={{ color: '#e74c3c', fontSize: 13 }}>{error}</div>}
-      <button onClick={submit} disabled={PAUSED || loading || !email.trim() || !password} style={{ ...formButtonStyle, ...(PAUSED ? { opacity: 0.5, cursor: 'default' } : {}) }}>
+      <button onClick={submit} disabled={PAUSED || loading || !email.trim() || !password || (needTerms && !agreed)} style={{ ...formButtonStyle, ...(PAUSED || (needTerms && !agreed) ? { opacity: 0.5, cursor: 'default' } : {}) }}>
         {loading ? 'Вход…' : 'Войти'}
       </button>
       <button data-testid="forgot-open" onClick={() => setForgot(true)} disabled={PAUSED} style={{

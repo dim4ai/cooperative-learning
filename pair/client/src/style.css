@@ -1795,3 +1795,24 @@ button.primary:hover {
   text-decoration: underline;
   text-underline-offset: 3px;
 }
+
+.card label.terms {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  margin: -6px 0 14px;
+  font-size: 13px;
+  line-height: 1.4;
+  cursor: pointer;
+}
+
+.card label.terms input {
+  margin-top: 2px;
+  padding: 0;
+  flex: none;
+}
+
+.card button.primary:disabled {
+  opacity: 0.5;
+  cursor: default;
+}

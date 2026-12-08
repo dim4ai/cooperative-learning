@@ -7,7 +7,7 @@ import jwt from 'jsonwebtoken';
 import { Server, type Socket } from 'socket.io';
 import { AccessToken, RoomServiceClient, TrackSource } from 'livekit-server-sdk';
 import {
-  verifyTeacher, getTeacherSessionVersion, createLesson, LessonLimitError, migrate, VIDEO_MODES, type VideoMode, getLessonByCode, cleanupExpiredLessons, setLessonVideoMode,
+  verifyTeacher, getTeacherSession, acceptTerms, createLesson, LessonLimitError, migrate, VIDEO_MODES, type VideoMode, getLessonByCode, cleanupExpiredLessons, setLessonVideoMode,
   isAuthKey, getJournal, saveJournal, changePassword, hasJournal,
   hasPasswordReset, startPasswordReset, peekPasswordReset, finishPasswordReset,
   hasDemo, deleteLesson, saveDemo, loadCurrentDemos, saveBooking, loadCurrentBookings, saveDemoFeedback, addDemoIpStats, saveLoadSample, cleanupDemoLogs,
@@ -56,6 +56,11 @@ function signTeacherToken(teacherId: number, sessionVersion: number): string {
 
 const lastTeacherActivity = new Map<number, number>();
 
+// The edition of the teachers' agreement (landing/terms.html, «Редакция от …»). A new edition: copy the old
+// terms.html to terms-<old date>.html first, then change the date here, in client-teacher/src/terms.ts and
+// pair/client/src/main.ts (TERMS_VERSION) — every teacher accepts it again at the next login
+const TERMS_VERSION = '2026-12-06';
+
 async function verifyTeacherToken(token: string): Promise<number | null> {
   let payload: TeacherTokenPayload;
   try {
@@ -63,8 +68,10 @@ async function verifyTeacherToken(token: string): Promise<number | null> {
   } catch {
     return null;
   }
-  const currentVersion = await getTeacherSessionVersion(payload.teacherId).catch(() => null);
-  if (currentVersion === null || currentVersion !== payload.sessionVersion) return null;
+  const session = await getTeacherSession(payload.teacherId).catch(() => null);
+  if (session === null || session.sessionVersion !== payload.sessionVersion) return null;
+  // A new edition of the agreement ends the session: back at the login form, the teacher accepts it first
+  if (session.termsVersion !== TERMS_VERSION) return null;
   const last = lastTeacherActivity.get(payload.teacherId);
   if (last !== undefined && Date.now() - last > IDLE_TIMEOUT_MS) {
     lastTeacherActivity.delete(payload.teacherId);
@@ -148,7 +155,7 @@ app.post('/login', async (req, res) => {
     res.status(429).json({ error: 'too many attempts' });
     return;
   }
-  const { email, authKey, password } = req.body ?? {};
+  const { email, authKey, password, acceptTerms: accepted } = req.body ?? {};
   if (typeof email !== 'string' || !isAuthKey(authKey)) {
     res.status(400).json({ error: 'email and authKey are required' });
     return;
@@ -164,6 +171,12 @@ app.post('/login', async (req, res) => {
     return;
   }
   clearAttempts(loginAttempts, ip);
+  if (teacher.termsVersion !== TERMS_VERSION) {
+    // no session without the agreement: the login form shows the checkbox and sends this edition back
+    if (accepted !== TERMS_VERSION) { res.status(409).json({ error: 'terms', termsVersion: TERMS_VERSION }); return; }
+    const saved = await acceptTerms(teacher.id, TERMS_VERSION).then(() => true, e => { console.error('accept terms:', e); return false; });
+    if (!saved) { res.status(500).json({ error: 'failed to log in' }); return; }
+  }
   const token = signTeacherToken(teacher.id, teacher.sessionVersion);
   res.json({ teacher: { id: teacher.id, email: teacher.email, name: teacher.name }, token });
 });
@@ -2550,8 +2563,10 @@ app.post('/demo/bookings', async (req, res) => {
   }
   if (!hasDemo) { res.status(503).json({ error: 'demo unavailable' }); return; }
 
-  const { startsAt, videoMode } = (req.body ?? {}) as { startsAt?: unknown; videoMode?: unknown };
+  const { startsAt, videoMode, acceptTerms: accepted } = (req.body ?? {}) as { startsAt?: unknown; videoMode?: unknown; acceptTerms?: unknown };
   const now = Date.now();
+  // no account, so nothing to record: the booking can't be made without ticking the agreement
+  if (accepted !== TERMS_VERSION) { res.status(400).json({ error: 'terms', termsVersion: TERMS_VERSION }); return; }
   if (!isBookingMode(videoMode) || typeof startsAt !== 'number' || !bookableStarts(now, DEMO_BOOK_STEP_MS, DEMO_BOOK_AHEAD_MS).includes(startsAt)) {
     res.status(400).json({ error: 'bad time' });
     return;
