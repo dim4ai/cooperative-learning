@@ -570,13 +570,13 @@ export function SlideEditor(props: Props) {
     }) as Obj)
   }
 
-  const shapeStyle = { ...SHAPE_PAINT, left: SLIDE_WIDTH / 2, top: SLIDE_HEIGHT / 2 }
-  const addShape = (k: ShapeKind) => add(buildShape(k, shapeStyle) as Obj, SHAPES[k].label)
-  const addRect = () => add(new Rect({ ...shapeStyle, width: 320, height: 200, rx: 12, ry: 12 }) as Obj)
-  const addEllipse = () => add(new Ellipse({ ...shapeStyle, rx: 140, ry: 140 }) as Obj)
+  const shapeStyle = () => ({ ...shapePaint(), left: SLIDE_WIDTH / 2, top: SLIDE_HEIGHT / 2 })
+  const addShape = (k: ShapeKind) => add(buildShape(k, shapeStyle()) as Obj, SHAPES[k].label)
+  const addRect = () => add(new Rect({ ...shapeStyle(), width: 320, height: 200, rx: 12, ry: 12 }) as Obj)
+  const addEllipse = () => add(new Ellipse({ ...shapeStyle(), rx: 140, ry: 140 }) as Obj)
   const addArrow = () => add(new Polygon(
     [{ x: 0, y: 30 }, { x: 220, y: 30 }, { x: 220, y: 0 }, { x: 300, y: 60 }, { x: 220, y: 120 }, { x: 220, y: 90 }, { x: 0, y: 90 }],
-    { ...shapeStyle, fill: '#fde68a', stroke: '#b45309' },
+    shapeStyle(),
   ) as Obj, 'Широкая стрелка')
 
   async function addFiles(files: File[]) {
@@ -1139,7 +1139,7 @@ export function SlideEditor(props: Props) {
       showPreview(null)
       // a double click adds its point twice: drop vertices that repeat the previous one
       const vs = points.filter((p, i) => i === 0 || Math.hypot(p.x - points[i - 1].x, p.y - points[i - 1].y) > 4)
-      if (vs.length >= 3) addShapeObject(new Polygon(vs.map(p => ({ x: p.x, y: p.y })), SHAPE_PAINT) as Obj, vs.length === 3 ? 'Треугольник' : 'Многоугольник')
+      if (vs.length >= 3) addShapeObject(new Polygon(vs.map(p => ({ x: p.x, y: p.y })), shapePaint()) as Obj, vs.length === 3 ? 'Треугольник' : 'Многоугольник')
       points.length = 0
       setTool(null)
     }
@@ -1186,7 +1186,7 @@ export function SlideEditor(props: Props) {
       if (tool === 'iso3') {
         if (!points.length) { points.push(p); return }
         if (Math.hypot(p.x - points[0].x, p.y - points[0].y) < 10 || Math.abs(p.x - points[0].x) < 5) return
-        const o = new Polygon(isoscelesFrom(points[0], p).map(q => ({ x: q.x, y: q.y })), SHAPE_PAINT) as Obj
+        const o = new Polygon(isoscelesFrom(points[0], p).map(q => ({ x: q.x, y: q.y })), shapePaint()) as Obj
         o.triKind = 'iso'
         showPreview(null)
         points.length = 0
@@ -1198,13 +1198,13 @@ export function SlideEditor(props: Props) {
         if (points.length && Math.hypot(p.x - points[points.length - 1].x, p.y - points[points.length - 1].y) < 6) return // same point twice
         points.push(p)
         if (points.length === 3) finishPolygon()
-        else showPreview(new Polyline([...points, p].map(q => ({ x: q.x, y: q.y })), { ...SHAPE_PAINT, fill: 'transparent' }))
+        else showPreview(new Polyline([...points, p].map(q => ({ x: q.x, y: q.y })), { ...shapePaint(), fill: 'transparent' }))
         return
       }
       if (tool === 'polygon') {
         if (points.length >= 3 && Math.hypot(p.x - points[0].x, p.y - points[0].y) < 14) { finishPolygon(); return }
         points.push(p)
-        showPreview(new Polyline([...points, p].map(q => ({ x: q.x, y: q.y })), { ...SHAPE_PAINT, fill: 'transparent' }))
+        showPreview(new Polyline([...points, p].map(q => ({ x: q.x, y: q.y })), { ...shapePaint(), fill: 'transparent' }))
         return
       }
       start = p
@@ -1214,16 +1214,16 @@ export function SlideEditor(props: Props) {
       if (tool === 'eraser') { if (erasing) eraseAt(e); return }
       if (isFigureTool(tool)) { showPreview(figureMark(e.scenePoint)); return }
       if (tool === 'iso3' && points.length) {
-        showPreview(new Polygon(isoscelesFrom(points[0], e.scenePoint).map(q => ({ x: q.x, y: q.y })), SHAPE_PAINT))
+        showPreview(new Polygon(isoscelesFrom(points[0], e.scenePoint).map(q => ({ x: q.x, y: q.y })), shapePaint()))
         return
       }
       if (tool === 'triangle3' && points.length) {
         const pts = [...points, e.scenePoint].map(q => ({ x: q.x, y: q.y }))
-        showPreview(pts.length === 3 ? new Polygon(pts, SHAPE_PAINT) : new Polyline(pts, { ...SHAPE_PAINT, fill: 'transparent' }))
+        showPreview(pts.length === 3 ? new Polygon(pts, shapePaint()) : new Polyline(pts, { ...shapePaint(), fill: 'transparent' }))
         return
       }
       if (tool === 'polygon' && points.length) {
-        showPreview(new Polyline([...points, e.scenePoint].map(q => ({ x: q.x, y: q.y })), { ...SHAPE_PAINT, fill: 'transparent' }))
+        showPreview(new Polyline([...points, e.scenePoint].map(q => ({ x: q.x, y: q.y })), { ...shapePaint(), fill: 'transparent' }))
         return
       }
       if (!start || tool === 'pipette' || tool === 'polygon' || tool === 'triangle3' || tool === 'iso3' || tool === 'text' || isFigureTool(tool)) return
@@ -1936,7 +1936,25 @@ export function SlideEditor(props: Props) {
   )
 }
 
-const SHAPE_PAINT = { fill: '#bfdbfe', stroke: '#1d4ed8', strokeWidth: 4, strokeUniform: true }
+const SHAPE_DEFAULT = { fill: '#bfdbfe', stroke: '#1d4ed8', strokeWidth: 4, strokeUniform: true }
+const SHAPE_KEY = 'colearn.editor.shapePaint'
+/** The paint new figures get: the last fill / line / width set on a figure (one for all figures) */
+function shapePaint(): typeof SHAPE_DEFAULT {
+  try {
+    const v = JSON.parse(localStorage.getItem(SHAPE_KEY) ?? '{}')
+    return {
+      ...SHAPE_DEFAULT,
+      ...(typeof v.fill === 'string' ? { fill: v.fill } : {}),
+      ...(typeof v.stroke === 'string' ? { stroke: v.stroke } : {}),
+      ...(typeof v.strokeWidth === 'number' ? { strokeWidth: v.strokeWidth } : {}),
+    }
+  } catch { return SHAPE_DEFAULT }
+}
+function rememberShapePaint(patch: Record<string, unknown>) {
+  const keep: Record<string, unknown> = {}
+  for (const k of ['fill', 'stroke', 'strokeWidth']) if (k in patch) keep[k] = patch[k]
+  if (Object.keys(keep).length) localStorage.setItem(SHAPE_KEY, JSON.stringify({ ...shapePaint(), ...keep }))
+}
 
 /** #rrggbb → rgba() with the given opacity (marker) */
 function withAlpha(hex: string, a: number): string {
@@ -1959,6 +1977,7 @@ function ObjectProps({ obj, set, pick }: { obj: Obj; set: (patch: Record<string,
   const isText = obj instanceof Textbox
   const isPath = obj.type === 'path'
   const isShape = !isText && !isPath && obj.type !== 'image' && !(obj instanceof Group)
+  if (isShape) { const plain = set; set = patch => { rememberShapePaint(patch); plain(patch) } } // the next figure gets the same paint
   return (
     <>
       {isText && (
@@ -1989,7 +2008,7 @@ function ObjectProps({ obj, set, pick }: { obj: Obj; set: (patch: Record<string,
         <>
           <label style={propLabel}>Заливка
             <input type="checkbox" checked={!!obj.fill && obj.fill !== 'transparent'}
-              onChange={e => set({ fill: e.target.checked ? '#bfdbfe' : 'transparent' })} />
+              onChange={e => set({ fill: e.target.checked ? (shapePaint().fill !== 'transparent' ? shapePaint().fill : '#bfdbfe') : 'transparent' })} />
             {!!obj.fill && obj.fill !== 'transparent' && (
               <ColorField value={toHex(obj.fill, '#bfdbfe')} onChange={c => set({ fill: c })} title="Цвет заливки" pick={pick} />
             )}
