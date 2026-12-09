@@ -3,7 +3,7 @@
 // every change; Fabric owns the live state in between.
 import { Suspense, lazy, useContext, useEffect, useRef, useState } from 'react'
 import { SubjectContext, TOOLSETS, loadToolsetChoice, saveToolsetChoice, toolsetFor, type Toolset, type ToolsetChoice } from './toolset'
-import { ActiveSelection, Canvas, Control, controlsUtils, util, Ellipse, FabricImage, Group, PencilBrush, Point, Polygon, Polyline, Rect, Textbox, type FabricObject, type TPointerEventInfo } from 'fabric'
+import { ActiveSelection, Canvas, Control, controlsUtils, util, Ellipse, FabricImage, Group, Path, PencilBrush, Point, Polygon, Polyline, Rect, Textbox, type FabricObject, type TPointerEventInfo } from 'fabric'
 import type { Scene, SceneObject } from '../types'
 import { SLIDE_HEIGHT, SLIDE_WIDTH } from '../types'
 import { uniqueName, type Media } from '../lessonFile'
@@ -35,9 +35,53 @@ const FIGURE_TOOLS: Record<FigureTool, { label: string; icon: string; title: str
 const isFigureTool = (t: unknown): t is FigureTool => t === 'angleMark' || t === 'tickMark'
 const PAPER_ICONS: Record<string, string> = { none: '□', 'grid-s': '▦', 'grid-m': '▦', 'grid-l': '▦', 'lines-s': '☰', 'lines-m': '☰', 'lines-l': '☰', propis: '⫽', calligraphy: '✒' }
 const BASIC_LINES: MarkKind[] = ['line', 'arrow', 'segment', 'dashed']
+const LINE_HIT = 10 // slide px around a thin line that a click still catches
 const VERTEX_PICK = 40 // slide px around a vertex / side that a click catches
 /** A figure whose vertices can be dragged one by one: a plain polygon (not a line mark) or a rectangle */
-const isPointsFigure = (o: FabricObject) => (o instanceof Polygon || (o instanceof Rect && !o.excludeFromExport)) && !(o as FabricObject & { mark?: unknown }).mark
+const isPointsFigure = (o: FabricObject) =>
+  ((o instanceof Polygon || (o instanceof Rect && !o.excludeFromExport)) && !(o as FabricObject & { mark?: unknown }).mark) || isLineMark(o)
+/** A straight line, arrow, segment or dashed line drawn with «Линии»: its ends can be dragged */
+const isLineMark = (o: FabricObject) => {
+  const m = (o as FabricObject & { mark?: { kind: string } }).mark
+  return o instanceof Path && !!m && MARKS[m.kind as MarkKind]?.drag === 'line'
+}
+
+/** Handles on a line's two ends: the dragged end goes where pulled (Shift — steps of 15°), the other one stays */
+function lineEndControls(): Record<string, Control> {
+  const start = new WeakMap<object, Point>()
+  const out: Record<string, Control> = {}
+  // the line runs from (0, 0) to (w, 0) in its path's own coordinates
+  const endOf = (o: Path, i: number) => {
+    const w = (o as Path & { mark: { w: number } }).mark.w
+    return new Point((i ? w : 0) - o.pathOffset.x, -o.pathOffset.y)
+  }
+  ;[0, 1].forEach(i => {
+    out['e' + i] = new Control({
+      cursorStyle: 'pointer',
+      positionHandler: (_dim, _m, o) => endOf(o as Path, i).transform(util.multiplyTransformMatrices(o.getViewportTransform(), o.calcTransformMatrix())),
+      actionHandler: (e, transform, x, y) => {
+        const o = transform.target as Path & Obj
+        if (!start.has(transform)) start.set(transform, endOf(o, 1 - i).transform(o.calcTransformMatrix()))
+        const fixed = start.get(transform)!
+        let ang = Math.atan2(y - fixed.y, x - fixed.x)
+        if (e.shiftKey) ang = Math.round(ang / (Math.PI / 12)) * (Math.PI / 12)
+        const len = Math.max(8, Math.hypot(x - fixed.x, y - fixed.y))
+        const moved = new Point(fixed.x + Math.cos(ang) * len, fixed.y + Math.sin(ang) * len)
+        const [a, b] = i ? [fixed, moved] : [moved, fixed] // the line keeps its direction: the arrowhead stays at its end
+        const m = o.mark!
+        const fresh = buildMark(m.kind as MarkKind, len, m.h, { stroke: typeof o.stroke === 'string' ? o.stroke : '#000', strokeWidth: o.strokeWidth }) as Path & Obj
+        o._setPath(fresh.path)
+        o.set({ angle: Math.atan2(b.y - a.y, b.x - a.x) * 180 / Math.PI, scaleX: 1, scaleY: 1, skewX: 0, skewY: 0, flipX: false, flipY: false })
+        o.mark = { ...m, w: len }
+        o.setPositionByOrigin(new Point((a.x + b.x) / 2, (a.y + b.y) / 2), 'center', 'center')
+        o.setCoords()
+        return true
+      },
+      actionName: 'modifyLine',
+    })
+  })
+  return out
+}
 
 /** Handles on a rectangle's corners: the dragged corner goes where pulled, the opposite one stays, it stays a rectangle (and keeps its turn) */
 function rectCornerControls(): Record<string, Control> {
@@ -979,6 +1023,7 @@ export function SlideEditor(props: Props) {
     const shown = !l?.editorHidden
     const locked = !!o.pinned || !!l?.locked || !shown
     o.set({ visible: shown, selectable: !locked, evented: !locked, hoverCursor: locked ? 'default' : 'move' })
+    if (isLineMark(o)) o.padding = LINE_HIT // a thin line is easy to catch
   }
 
   /** Everything not selected becomes selected (and vice versa); pinned objects stay out */
@@ -1505,9 +1550,9 @@ export function SlideEditor(props: Props) {
     const prev = pointsEditRef.current
     if (prev && prev !== o) toggleEditPoints(prev, false)
     if (on) {
-      o.controls = o instanceof Rect ? rectCornerControls() : controlsUtils.createPolyControls(o as unknown as Polyline, { cursorStyle: 'pointer' })
+      o.controls = isLineMark(o) ? lineEndControls() : o instanceof Rect ? rectCornerControls() : controlsUtils.createPolyControls(o as unknown as Polyline, { cursorStyle: 'pointer' })
       const kind = o.triKind
-      if (kind && !(o instanceof Rect) && (o as unknown as Polyline).points.length === 3) {
+      if (kind && o instanceof Polygon && (o as unknown as Polyline).points.length === 3) {
         // the triangle stays right / isosceles / equilateral: the other vertices follow the dragged one
         const start = new WeakMap<object, Point[]>()
         Object.values(o.controls).forEach((c, i) => {
@@ -1803,7 +1848,7 @@ export function SlideEditor(props: Props) {
           )}
           {!busy && !cropping && one && <ObjectProps obj={one} pick={pick} set={patch => (one.mark && ('strokeWidth' in patch || 'stroke' in patch) ? rebuildMark(one, patch as Partial<MarkStyle>) : setProp(one, patch))} />}
           {!busy && !cropping && one && isPointsFigure(one) && (
-            <Tool on={pointsEdit === one} onClick={() => toggleEditPoints(one)} title="Двигать вершины по одной (или двойной клик по фигуре); Esc — обычная рамка">⬠ Двигать вершины</Tool>
+            <Tool on={pointsEdit === one} onClick={() => toggleEditPoints(one)} title="Двигать вершины (у линии — концы) по одной; или двойной клик по фигуре; Esc — обычная рамка">{isLineMark(one) ? '⟷ Двигать концы' : '⬠ Двигать вершины'}</Tool>
           )}
           {!busy && !cropping && one && !one.mark && figureVertices(one) && (
             <Tool onClick={() => labelVertices(one)} title="Буквы у вершин снаружи: A — внизу слева, дальше по часовой. Нажать ещё раз — вернуть буквы к вершинам после растягивания">A·B Подписать вершины</Tool>
