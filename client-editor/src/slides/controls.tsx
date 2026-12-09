@@ -4,6 +4,15 @@ import { useEffect, useRef, useState } from 'react'
 /** Picks a color with the slide pipette. Resolves to #rrggbb, or null if cancelled */
 export type PickColor = () => Promise<string | null>
 
+/** A pipette (eyedropper) drawn like the one in the browser's color picker */
+export function PipetteIcon({ size = 14 }: { size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden="true" fill="currentColor">
+      <path d="M20.7 5.6 18.4 3.3a1 1 0 0 0-1.4 0l-3.1 3.1-1.9-1.9-1.4 1.4 1.4 1.4L3 16.3V21h4.7l9-9 1.4 1.4 1.4-1.4-1.9-1.9 3.1-3.1a1 1 0 0 0 0-1.4ZM6.9 19H5v-1.9l8.1-8.1 1.9 1.9Z" />
+    </svg>
+  )
+}
+
 export function ColorField({ value, onChange, title, pick }: {
   value: string; onChange: (c: string) => void; title: string; pick: PickColor
 }) {
@@ -12,8 +21,8 @@ export function ColorField({ value, onChange, title, pick }: {
       <input type="color" value={value} onChange={e => onChange(e.target.value)} title={title} />
       <button title="Пипетка: взять цвет со слайда (левой кнопкой; правой — отмена)" aria-label={`Пипетка: ${title}`} data-testid="pipette"
         onClick={async () => { const c = await pick(); if (c) onChange(c) }}
-        style={{ border: '1px solid #d1d5db', background: '#fff', borderRadius: 4, padding: '1px 4px', fontSize: 12, cursor: 'pointer' }}>
-        💧
+        style={{ border: '1px solid #d1d5db', background: '#fff', borderRadius: 4, padding: '2px 4px', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', color: '#374151' }}>
+        <PipetteIcon />
       </button>
     </span>
   )

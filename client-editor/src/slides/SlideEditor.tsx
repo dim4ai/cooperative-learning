@@ -17,7 +17,7 @@ import {
   DEFAULT_MARK_STYLE, MARKS, MORPHEME_MARKS, SENTENCE_MARKS, SHAPES, buildMark, buildShape, markHeight,
   type MarkKind, type MarkStyle, type ShapeKind,
 } from './marks'
-import { ColorField, ToolMenu, type PickColor } from './controls'
+import { ColorField, PipetteIcon, ToolMenu, type PickColor } from './controls'
 import { applyCrop, cropFrame, isCropped, uncrop } from './crop'
 import { loadInto } from './render'
 import { mapObjects, normalizeLayers, type SlideLayer } from './model'
@@ -1727,7 +1727,7 @@ export function SlideEditor(props: Props) {
             {tool === 'polygon' && <span style={{ fontSize: 12, color: '#1e40af' }}>Кликайте вершины; закончить — двойной клик, Enter или клик в первую точку; Esc — отмена</span>}
             </span>
           )}
-          {tool === 'pipette' && <span style={{ fontSize: 12, color: '#92400e' }}>💧 Левой кнопкой по слайду — взять цвет; правой кнопкой или Esc — отмена</span>}
+          {tool === 'pipette' && <span style={{ fontSize: 12, color: '#92400e' }}><PipetteIcon /> Левой кнопкой по слайду — взять цвет; правой кнопкой или Esc — отмена</span>}
 
           {!drawing && !tool && (<>
           {!busy && !active.length && (
