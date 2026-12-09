@@ -142,6 +142,8 @@ interface Props {
   onInsertSlides: (scenes: Scene[], replace?: boolean) => void
   /** A work block: mark the page as the student's sheet */
   sheet?: boolean
+  /** «Просмотр»: shown at the foot of the layers column, level with the slide's bottom */
+  onPreview?: () => void
 }
 
 const HISTORY_LIMIT = 100
@@ -1933,7 +1935,7 @@ export function SlideEditor(props: Props) {
       </div>
 
       {/* Layers */}
-      <div style={{ width: 250, flexShrink: 0 }}>
+      <div style={{ width: 250, flexShrink: 0, alignSelf: 'stretch', display: 'flex', flexDirection: 'column' }}>
         <div style={{ display: 'flex', alignItems: 'center', marginBottom: 6 }}>
           <div style={{ ...sectionTitle, marginBottom: 0, flex: 1 }}>Слои</div>
           <button onClick={addLayer} title="Новый слой над текущим" data-testid="add-layer" style={smallBtn}>+ Слой</button>
@@ -2005,6 +2007,13 @@ export function SlideEditor(props: Props) {
             )
           })}
         </div>
+        <span style={{ flex: 1, minHeight: 12 }} />
+        {props.onPreview && (
+          <button onClick={props.onPreview} title="Как увидят ученик и учитель (F5)" data-testid="preview" style={{
+            alignSelf: 'flex-end', padding: '6px 12px', borderRadius: 4, border: 'none',
+            background: '#1e1e2e', color: '#fff', fontSize: 13, cursor: 'pointer',
+          }}>▶ Просмотр</button>
+        )}
       </div>
     </div>
   )

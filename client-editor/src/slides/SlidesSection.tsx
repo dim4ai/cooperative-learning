@@ -106,11 +106,6 @@ export function SlidesSection({ slides, media, onAddMedia, onChange, onError, sh
           </div>
         ))}
         <button onClick={addSlide} title={sheet ? 'Новый лист' : 'Новый слайд'} style={{ ...dashedBtn, width: 70, flexShrink: 0, fontSize: 20, textAlign: 'center' }}>+</button>
-        <span style={{ flex: 1 }} />
-        <button onClick={() => setPreview(true)} title="Как увидят ученик и учитель (F5)" style={{
-          alignSelf: 'flex-end', flexShrink: 0, padding: '6px 12px', borderRadius: 4, border: 'none',
-          background: '#1e1e2e', color: '#fff', fontSize: 13,
-        }}>▶ Просмотр</button>
       </div>
 
       {sheet && (
@@ -121,6 +116,7 @@ export function SlidesSection({ slides, media, onAddMedia, onChange, onError, sh
       <SlideEditor
         key={current.id}
         sheet={sheet}
+        onPreview={() => setPreview(true)}
         scene={current}
         media={media}
         onAddMedia={onAddMedia}
