@@ -1669,11 +1669,12 @@ export function SlideEditor(props: Props) {
     <div style={{ display: 'flex', gap: 12, alignItems: 'flex-start' }}>
       {cellEdit && (
         <textarea key={`${cellEdit.obj.uid}:${cellEdit.index}`} autoFocus data-testid="cell-edit" defaultValue={cellEdit.value}
+          title="Enter — новая строка; Ctrl+Enter или клик мимо — готово; Tab — следующая клетка; Esc — отмена"
           onFocus={e => e.currentTarget.select()}
           onKeyDown={e => {
             e.stopPropagation()
             if (e.key === 'Escape') { e.preventDefault(); finishCell(null) }
-            else if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); finishCell(e.currentTarget.value) }
+            else if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); finishCell(e.currentTarget.value) } // plain Enter — a new line in the cell
             else if (e.key === 'Tab') { e.preventDefault(); finishCell(e.currentTarget.value, e.shiftKey ? -1 : 1) }
           }}
           onBlur={e => finishCell(e.currentTarget.value)}
@@ -1892,7 +1893,7 @@ export function SlideEditor(props: Props) {
                 </label>
                 <Tool on={mergeMode} onClick={() => setMergeMode(m => !m)} title="Проведите мышью по клеткам — станут одной; клик по объединённой — разъединить. Одно действие на нажатие; Esc — отмена">⊞ Объединить клетки</Tool>
                 <span style={{ fontSize: 12, color: mergeMode ? '#1e40af' : '#6b7280' }}>
-                  {mergeMode ? 'Проведите по клеткам — объединятся; клик по объединённой — разъединить; Esc — отмена' : 'Текст — двойной клик по клетке; ширину столбцов и высоту строк — тянуть за линии'}
+                  {mergeMode ? 'Проведите по клеткам — объединятся; клик по объединённой — разъединить; Esc — отмена' : 'Текст — двойной клик по клетке (Enter — новая строка, Ctrl+Enter — готово); ширину столбцов и высоту строк — тянуть за линии'}
                 </span>
               </>
             )
