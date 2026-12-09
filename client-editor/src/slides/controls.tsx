@@ -92,11 +92,6 @@ export function ColorField({ value, onChange, title, pick }: {
         style={{ width: 34, height: 22, padding: 2, border: '1px solid #9ca3af', borderRadius: 4, background: '#fff', cursor: 'pointer' }}>
         <span style={{ display: 'block', width: '100%', height: '100%', borderRadius: 2, background: value, border: '1px solid rgba(0,0,0,.15)' }} />
       </button>
-      <button title="Пипетка: взять цвет со слайда (левой кнопкой; правой — отмена)" aria-label={`Пипетка: ${title}`} data-testid="pipette"
-        onClick={async () => { const c = await pick(); if (c) choose(c) }}
-        style={{ border: '1px solid #d1d5db', background: '#fff', borderRadius: 4, padding: '2px 4px', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', color: '#374151' }}>
-        <PipetteIcon />
-      </button>
       {open && (
         <div role="dialog" aria-label={title} data-testid="palette" onContextMenu={e => e.preventDefault()} style={{
           position: 'absolute', top: '100%', left: 0, zIndex: 30, marginTop: 4, padding: 8, width: 10 * 22 + 8,
@@ -131,6 +126,11 @@ export function ColorField({ value, onChange, title, pick }: {
               🎨 Любой цвет…
               <input ref={native} type="color" value={value} onChange={e => onChange(e.target.value)} tabIndex={-1} aria-hidden="true"
                 style={{ position: 'absolute', left: 4, bottom: 0, width: 1, height: 1, opacity: 0, pointerEvents: 'none', border: 0, padding: 0 }} />
+            </button>
+            <button title="Пипетка: взять цвет со слайда (левой кнопкой; правой — отмена)" aria-label={`Пипетка: ${title}`} data-testid="pipette"
+              onClick={async () => { setOpen(false); const c = await pick(); if (c) choose(c) }}
+              style={{ border: '1px solid #d1d5db', background: '#fff', borderRadius: 4, padding: '3px 6px', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', color: '#374151' }}>
+              <PipetteIcon />
             </button>
           </div>
         </div>

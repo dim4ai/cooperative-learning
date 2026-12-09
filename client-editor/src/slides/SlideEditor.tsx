@@ -1864,9 +1864,9 @@ export function SlideEditor(props: Props) {
                   <input type="checkbox" checked={!!t.fill} onChange={e => patch({ fill: e.target.checked ? '#ffffff' : undefined })} data-testid="table-fill" />
                   {!!t.fill && <ColorField value={t.fill} onChange={c => patch({ fill: c })} title="Цвет фона таблицы" pick={pick} />}
                 </label>
-                <label style={propLabel} title="Прозрачность фона и шапки: 0% — сплошной; линии и текст остаются как есть">Прозрачность фона
+                <label style={propLabel} title="Прозрачность фона и шапки в процентах: 0 — сплошной, 100 — прозрачный; линии и текст остаются как есть">Прозрачность фона
                   <input type="number" min={0} max={100} step={5} value={t.fillAlpha ?? 0} style={{ ...numInput, width: 52 }} data-testid="table-fill-alpha"
-                    onChange={e => patch({ fillAlpha: Math.max(0, Math.min(100, Math.round(Number(e.target.value) || 0))) })} />%
+                    onChange={e => patch({ fillAlpha: Math.max(0, Math.min(100, Math.round(Number(e.target.value) || 0))) })} />
                 </label>
                 <label style={propLabel}>Шапка
                   <input type="checkbox" checked={t.header} onChange={e => patch({ header: e.target.checked })} />
