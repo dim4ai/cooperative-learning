@@ -3,7 +3,7 @@
 // every change; Fabric owns the live state in between.
 import { Suspense, lazy, useContext, useEffect, useRef, useState } from 'react'
 import { SubjectContext, TOOLSETS, loadToolsetChoice, saveToolsetChoice, toolsetFor, type Toolset, type ToolsetChoice } from './toolset'
-import { ActiveSelection, Canvas, controlsUtils, util, Ellipse, FabricImage, Group, PencilBrush, Point, Polygon, Polyline, Rect, Textbox, type FabricObject, type TPointerEventInfo } from 'fabric'
+import { ActiveSelection, Canvas, Control, controlsUtils, util, Ellipse, FabricImage, Group, PencilBrush, Point, Polygon, Polyline, Rect, Textbox, type FabricObject, type TPointerEventInfo } from 'fabric'
 import type { Scene, SceneObject } from '../types'
 import { SLIDE_HEIGHT, SLIDE_WIDTH } from '../types'
 import { uniqueName, type Media } from '../lessonFile'
@@ -35,9 +35,41 @@ const FIGURE_TOOLS: Record<FigureTool, { label: string; icon: string; title: str
 const isFigureTool = (t: unknown): t is FigureTool => t === 'angleMark' || t === 'tickMark'
 const PAPER_ICONS: Record<string, string> = { none: '□', 'grid-s': '▦', 'grid-m': '▦', 'grid-l': '▦', 'lines-s': '☰', 'lines-m': '☰', 'lines-l': '☰', propis: '⫽', calligraphy: '✒' }
 const BASIC_LINES: MarkKind[] = ['line', 'arrow', 'segment', 'dashed']
-const VERTEX_PICK = 40
-/** A figure whose vertices can be dragged one by one: a plain polygon (not a line mark) */
-const isPointsFigure = (o: FabricObject) => o instanceof Polygon && !(o as FabricObject & { mark?: unknown }).mark // slide px around a vertex / side that a click catches
+const VERTEX_PICK = 40 // slide px around a vertex / side that a click catches
+/** A figure whose vertices can be dragged one by one: a plain polygon (not a line mark) or a rectangle */
+const isPointsFigure = (o: FabricObject) => (o instanceof Polygon || (o instanceof Rect && !o.excludeFromExport)) && !(o as FabricObject & { mark?: unknown }).mark
+
+/** Handles on a rectangle's corners: the dragged corner goes where pulled, the opposite one stays, it stays a rectangle (and keeps its turn) */
+function rectCornerControls(): Record<string, Control> {
+  const corners: [number, number][] = [[-1, -1], [1, -1], [1, 1], [-1, 1]]
+  const start = new WeakMap<object, { opposite: Point }>()
+  const out: Record<string, Control> = {}
+  corners.forEach(([sx, sy], i) => {
+    out['c' + i] = new Control({
+      cursorStyle: 'pointer',
+      positionHandler: (_dim, _m, o) => {
+        const r = o as Rect
+        return new Point(sx * r.width / 2, sy * r.height / 2).transform(util.multiplyTransformMatrices(o.getViewportTransform(), o.calcTransformMatrix()))
+      },
+      actionHandler: (_e, transform, x, y) => {
+        const r = transform.target as Rect
+        if (!start.has(transform)) start.set(transform, { opposite: new Point(-sx * r.width / 2, -sy * r.height / 2).transform(r.calcTransformMatrix()) })
+        const { opposite } = start.get(transform)!
+        const a = util.degreesToRadians(r.angle)
+        const cos = Math.cos(a), sin = Math.sin(a)
+        const dx = x - opposite.x, dy = y - opposite.y
+        const w = Math.max(10, sx * (dx * cos + dy * sin)), h = Math.max(10, sy * (-dx * sin + dy * cos)) // in the rectangle's own axes
+        const cx = opposite.x + (sx * w / 2) * cos - (sy * h / 2) * sin, cy = opposite.y + (sx * w / 2) * sin + (sy * h / 2) * cos
+        r.set({ width: w, height: h, scaleX: 1, scaleY: 1, skewX: 0, skewY: 0, flipX: false, flipY: false })
+        r.setPositionByOrigin(new Point(cx, cy), 'center', 'center')
+        r.setCoords()
+        return true
+      },
+      actionName: 'modifyRect',
+    })
+  })
+  return out
+}
 
 type AlignHow = 'left' | 'hcenter' | 'right' | 'top' | 'vcenter' | 'bottom' | 'hspread' | 'vspread'
 const ALIGN: { key: AlignHow; icon: string; label: string; many?: boolean }[] = [
@@ -1473,9 +1505,9 @@ export function SlideEditor(props: Props) {
     const prev = pointsEditRef.current
     if (prev && prev !== o) toggleEditPoints(prev, false)
     if (on) {
-      o.controls = controlsUtils.createPolyControls(o as unknown as Polyline, { cursorStyle: 'pointer' })
+      o.controls = o instanceof Rect ? rectCornerControls() : controlsUtils.createPolyControls(o as unknown as Polyline, { cursorStyle: 'pointer' })
       const kind = o.triKind
-      if (kind && (o as unknown as Polyline).points.length === 3) {
+      if (kind && !(o instanceof Rect) && (o as unknown as Polyline).points.length === 3) {
         // the triangle stays right / isosceles / equilateral: the other vertices follow the dragged one
         const start = new WeakMap<object, Point[]>()
         Object.values(o.controls).forEach((c, i) => {
