@@ -18,7 +18,7 @@ import {
   type MarkKind, type MarkStyle, type ShapeKind,
 } from './marks'
 import { ColorField, ToolMenu, type PickColor } from './controls'
-import { RICH_DEFAULT, buildRich, htmlFromText, richEmpty, richOrigin, type RichSpec } from './richtext'
+import { RICH_DEFAULT, buildRich, rememberRichLook, richStart, htmlFromText, richEmpty, richOrigin, type RichSpec } from './richtext'
 import { RichEditor } from './RichEditor'
 import { applyCrop, cropFrame, isCropped, uncrop } from './crop'
 import { loadInto } from './render'
@@ -655,7 +655,7 @@ export function SlideEditor(props: Props) {
   /** Pasted plain text: a rich text field, one paragraph per line */
   function addText(text: string) {
     const esc = (l: string) => l.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;') || '<br>'
-    const g = buildRich({ ...RICH_DEFAULT, html: text.split(/\r?\n/).map(l => `<div>${esc(l)}</div>`).join(''), w: Math.min(1200, Math.max(RICH_DEFAULT.w, text.length * 14)) }) as Obj
+    const g = buildRich({ ...richStart(), html: text.split(/\r?\n/).map(l => `<div>${esc(l)}</div>`).join(''), w: Math.min(1200, Math.max(RICH_DEFAULT.w, text.length * 14)) }) as Obj
     g.set({ left: SLIDE_WIDTH / 2, top: SLIDE_HEIGHT / 2 })
     add(g)
   }
@@ -1432,7 +1432,7 @@ export function SlideEditor(props: Props) {
 
   /** The «Текст» tool: an empty text field whose top-left is where the click was, opened for typing */
   async function addRich(at: Point) {
-    const g = buildRich({ html: '', ...RICH_DEFAULT }) as Obj
+    const g = buildRich({ html: '', ...richStart() }) as Obj
     g.setPositionByOrigin(at, 'left', 'top')
     add(g)
     editRich(g, true)
@@ -1444,6 +1444,7 @@ export function SlideEditor(props: Props) {
     if (!fc.getObjects().includes(o)) return Promise.resolve(o)
     const r = o.rich!
     const spec: RichSpec = { ...r, w: Math.max(60, r.w * Math.abs(o.scaleX)), ...patch }
+    if (['size', 'color', 'bg', 'bgAlpha'].some(k => k in patch)) rememberRichLook(spec) // the next text starts like this one
     const fresh = buildRich(spec) as Obj
     const tl = o.translateToOriginPoint(o.getCenterPoint(), 'left', 'top')
     fresh.set({ angle: o.angle, opacity: o.opacity })
@@ -2017,8 +2018,8 @@ export function SlideEditor(props: Props) {
                 </label>
                 <label style={propLabel}>Цвет <ColorField value={toHex(r.color, '#1a1a1a')} onChange={c => patch({ color: c })} title="Цвет букв, где он не задан отдельно" pick={pick} /></label>
                 <label style={propLabel}>Фон
-                  <input type="checkbox" checked={!!r.bg} data-testid="rich-bg" onChange={e => patch({ bg: e.target.checked ? '#fef9c3' : undefined })} />
-                  {!!r.bg && <ColorField value={toHex(r.bg, '#fef9c3')} onChange={c => patch({ bg: c })} title="Цвет фона" pick={pick} />}
+                  <input type="checkbox" checked={!!r.bg} data-testid="rich-bg" onChange={e => patch({ bg: e.target.checked ? '#ffffff' : undefined })} />
+                  {!!r.bg && <ColorField value={toHex(r.bg, '#ffffff')} onChange={c => patch({ bg: c })} title="Цвет фона" pick={pick} />}
                 </label>
                 {!!r.bg && (
                   <label style={propLabel} title="Прозрачность фона в процентах: 0 — сплошной, 90 — почти не виден; буквы остаются как есть">Прозрачность фона
@@ -2281,9 +2282,9 @@ function ObjectProps({ obj, set, pick }: { obj: Obj; set: (patch: Record<string,
           ))}
           <label style={propLabel}>Фон
             <input type="checkbox" checked={!!(obj as Textbox).backgroundColor}
-              onChange={e => set({ backgroundColor: e.target.checked ? '#fef9c3' : '' })} />
+              onChange={e => set({ backgroundColor: e.target.checked ? '#ffffff' : '' })} />
             {!!(obj as Textbox).backgroundColor && (
-              <ColorField value={toHex((obj as Textbox).backgroundColor, '#fef9c3')} onChange={c => set({ backgroundColor: c })} title="Цвет фона" pick={pick} />
+              <ColorField value={toHex((obj as Textbox).backgroundColor, '#ffffff')} onChange={c => set({ backgroundColor: c })} title="Цвет фона" pick={pick} />
             )}
           </label>
         </>

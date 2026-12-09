@@ -17,6 +17,22 @@ export interface RichSpec {
 }
 
 export const RICH_DEFAULT: Omit<RichSpec, 'html'> = { w: 640, size: 40, color: '#1a1a1a' }
+
+/** Texts usually come in series: a new one takes the last text's size, color and background */
+const LOOK_KEY = 'colearn.editor.textLook'
+type Look = Pick<RichSpec, 'size' | 'color' | 'bg' | 'bgAlpha'>
+export function richStart(): Omit<RichSpec, 'html'> {
+  try {
+    const l = JSON.parse(localStorage.getItem(LOOK_KEY) ?? '{}') as Partial<Look>
+    return { ...RICH_DEFAULT, ...(l.size ? { size: l.size } : {}), ...(l.color ? { color: l.color } : {}), ...(l.bg ? { bg: l.bg, bgAlpha: l.bgAlpha } : {}) }
+  } catch { return { ...RICH_DEFAULT } }
+}
+export function rememberRichLook(spec: Look & { html?: string }) {
+  // letters sized or colored all at once in the field count as the text's own
+  const first = spec.html ? parseRich(spec.html).flatMap(p => p.runs).find(r => r.text.trim()) : undefined
+  const l: Look = { size: first?.size ?? spec.size, color: first?.color ?? spec.color, bg: spec.bg, bgAlpha: spec.bgAlpha }
+  localStorage.setItem(LOOK_KEY, JSON.stringify(l))
+}
 export const RICH_FONT = 'sans-serif'
 export const RICH_LINE = 1.16
 /** room around the text when it has a background */

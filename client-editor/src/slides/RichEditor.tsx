@@ -175,7 +175,7 @@ export function RichEditor({ html, size, color, width, bg, bgAlpha, left, top, s
         <B title="По всей ширине" on={() => cmd('justifyFull')}>⇤≡⇥</B>
         <span style={{ width: 1, alignSelf: 'stretch', background: '#d1d5db', margin: '0 2px' }} />
         <label style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 12, color: '#6b7280' }}>Фон
-          <input type="checkbox" checked={!!look.bg} data-testid="rich-edit-bg" onChange={e => setLook({ ...look, bg: e.target.checked ? '#fef9c3' : undefined })} />
+          <input type="checkbox" checked={!!look.bg} data-testid="rich-edit-bg" onChange={e => setLook({ ...look, bg: e.target.checked ? '#ffffff' : undefined })} />
         </label>
         {look.bg && <ColorField value={look.bg} title="Цвет фона" onChange={c => setLook({ ...look, bg: c })} />}
         {look.bg && (
