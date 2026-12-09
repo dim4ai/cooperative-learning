@@ -397,7 +397,8 @@ export function SlideEditor(props: Props) {
       const fc = fcRef.current
       if (!fc || isFormTarget(e.target)) return // includes Fabric's hidden textarea while editing text
       const mod = e.ctrlKey || e.metaKey
-      const key = e.key.toLowerCase()
+      // letters by their place on the keyboard: Ctrl+Z works in the Russian layout too (there e.key is «я»)
+      const key = /^Key[A-Z]$/.test(e.code) ? e.code.slice(3).toLowerCase() : e.key.toLowerCase()
       const sel = fc.getActiveObjects() as Obj[]
 
       if (mod && key === 'z' && !e.shiftKey) { e.preventDefault(); undo() }

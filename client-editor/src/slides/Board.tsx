@@ -542,7 +542,8 @@ export function Board({ role = 'student', readOnly = false, link, underlay, pict
   function onKeyDown(e: React.KeyboardEvent) {
     if (readOnly || (e.target as HTMLElement).tagName === 'TEXTAREA') return
     const mod = e.ctrlKey || e.metaKey
-    if (mod && e.key.toLowerCase() === 'z') { e.preventDefault(); e.shiftKey ? api.current.redo() : api.current.undo(); return }
+    // KeyZ: by the key's place, so the Russian layout works too
+    if (mod && (e.code === 'KeyZ' || e.key.toLowerCase() === 'z')) { e.preventDefault(); e.shiftKey ? api.current.redo() : api.current.undo(); return }
     if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); api.current.deleteSelection() }
   }
 

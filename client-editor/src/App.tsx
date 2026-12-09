@@ -201,7 +201,7 @@ export default function App() {
   saveRef.current = saveLesson
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+      if ((e.ctrlKey || e.metaKey) && (e.code === 'KeyS' || e.key.toLowerCase() === 's')) {
         e.preventDefault()
         saveRef.current(e.shiftKey)
       }
