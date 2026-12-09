@@ -17,7 +17,7 @@ import {
   DEFAULT_MARK_STYLE, MARKS, MORPHEME_MARKS, SENTENCE_MARKS, SHAPES, buildMark, buildShape, markHeight,
   type MarkKind, type MarkStyle, type ShapeKind,
 } from './marks'
-import { ColorField, PipetteIcon, ToolMenu, type PickColor } from './controls'
+import { ColorField, ToolMenu, type PickColor } from './controls'
 import { applyCrop, cropFrame, isCropped, uncrop } from './crop'
 import { loadInto } from './render'
 import { mapObjects, normalizeLayers, type SlideLayer } from './model'
@@ -1799,13 +1799,8 @@ export function SlideEditor(props: Props) {
                 ))}
               </>
             )}
-            {tool === 'eraser' && <span style={{ fontSize: 12, color: '#1e40af' }}>Ластик: проведите по линиям и фигурам — сотрутся целиком; Ctrl+Z — вернуть · Esc — выйти</span>}
-            {tool === 'text' && <span style={{ fontSize: 12, color: '#1e40af' }}>Кликните на слайде, где писать · Esc — выйти</span>}
-            {tool === 'triangle3' && <span style={{ fontSize: 12, color: '#1e40af' }}>Кликните три вершины; потом вершины можно двигать двойным кликом по треугольнику; Esc — отмена</span>}
-            {tool === 'iso3' && <span style={{ fontSize: 12, color: '#1e40af' }}>Кликните вершину основания, потом вершину напротив основания; Esc — отмена</span>}
             {tool && tool !== 'pipette' && tool !== 'polygon' && tool !== 'triangle3' && tool !== 'iso3' && tool !== 'eraser' && tool !== 'text' && (
               <>
-                {!isFigureTool(tool) && <span style={{ fontSize: 12, color: '#1e40af' }}>{MARKS[tool].label}: {MARKS[tool].title.replace(/^[^—]*— ?/, '') || 'проведите мышкой'} · Esc — выйти</span>}
                 <ColorField value={markStyle.stroke} title="Цвет линии" pick={pick} onChange={c => setMarkStyle(m => ({ ...m, stroke: c }))} />
                 <label style={propLabel}>Толщина
                   <input type="number" min={1} max={20} value={markStyle.strokeWidth} style={numInput}
@@ -1813,10 +1808,8 @@ export function SlideEditor(props: Props) {
                 </label>
               </>
             )}
-            {tool === 'polygon' && <span style={{ fontSize: 12, color: '#1e40af' }}>Кликайте вершины; закончить — двойной клик, Enter или клик в первую точку; Esc — отмена</span>}
             </span>
           )}
-          {tool === 'pipette' && <span style={{ fontSize: 12, color: '#92400e' }}><PipetteIcon /> Левой кнопкой по слайду — взять цвет; правой кнопкой или Esc — отмена</span>}
 
           {!drawing && !tool && (<>
           {!busy && !active.length && (
@@ -1841,7 +1834,6 @@ export function SlideEditor(props: Props) {
           )}
           {!busy && cropping && (
             <>
-              <span style={{ fontSize: 12, color: '#92400e' }}>✂ Подвиньте и растяните рамку — останется то, что внутри</span>
               <Tool onClick={() => finishCrop(true)} title="Обрезать по рамке">✓ Обрезать</Tool>
               <Tool onClick={() => finishCrop(false)} title="Отмена (Esc)">✕ Отмена</Tool>
             </>
@@ -1890,9 +1882,6 @@ export function SlideEditor(props: Props) {
                     onChange={e => patch({ strokeWidth: Math.max(1, Math.min(12, Number(e.target.value) || 1)) })} />
                 </label>
                 <Tool on={mergeMode} onClick={() => setMergeMode(m => !m)} title="Проведите мышью по клеткам — станут одной; клик по объединённой — разъединить. Одно действие на нажатие; Esc — отмена">⊞ Объединить клетки</Tool>
-                <span style={{ fontSize: 12, color: mergeMode ? '#1e40af' : '#6b7280' }}>
-                  {mergeMode ? 'Проведите по клеткам — объединятся; клик по объединённой — разъединить; Esc — отмена' : 'Текст — двойной клик по клетке (Enter — новая строка, Ctrl+Enter — готово); ширину столбцов и высоту строк — тянуть за линии'}
-                </span>
               </>
             )
           })()}
