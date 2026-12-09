@@ -184,7 +184,10 @@ export function SlideEditor(props: Props) {
   const [drawing, setDrawing] = useState<null | 'pencil' | 'marker'>(null)
   const [brushes, setBrushes] = useState({ pencil: { color: '#1d4ed8', width: 6 }, marker: { color: '#facc15', width: 24 } })
   // Drawn-by-drag tool (lines, marks, axes), polygon by points, or the slide pipette
-  const [tool, setTool] = useState<null | MarkKind | 'polygon' | 'triangle3' | 'iso3' | 'pipette' | 'eraser' | 'text' | FigureTool>(null)
+  const [eraserSize, setEraserSize] = useState(30)
+  const eraserSizeRef = useRef(eraserSize)
+  eraserSizeRef.current = eraserSize
+  const [tool, setTool] = useState<null | MarkKind | 'polygon' | 'triangle3' | 'iso3' | 'pipette' | 'eraser' | 'broom' | 'text' | FigureTool>(null)
   const [markCount, setMarkCount] = useState(1) // arcs / ticks: 1, 2, 3 for different equal pairs
   const markCountRef = useRef(markCount)
   markCountRef.current = markCount
@@ -1106,7 +1109,7 @@ export function SlideEditor(props: Props) {
 
   // ---------- drawn-by-drag tools ----------
 
-  function startTool(t: MarkKind | 'polygon' | 'triangle3' | 'iso3' | 'eraser' | 'text' | FigureTool) {
+  function startTool(t: MarkKind | 'polygon' | 'triangle3' | 'iso3' | 'eraser' | 'broom' | 'text' | FigureTool) {
     setDrawingMode(null)
     cancelCrop()
     fcRef.current?.discardActiveObject()
@@ -1119,7 +1122,7 @@ export function SlideEditor(props: Props) {
     if (!fc || !tool) return
     fc.selection = false
     fc.skipTargetFind = true
-    fc.defaultCursor = tool === 'text' ? 'text' : tool === 'eraser' ? 'cell' : 'crosshair'
+    fc.defaultCursor = tool === 'text' ? 'text' : tool === 'eraser' || tool === 'broom' ? 'cell' : 'crosshair'
     fc.discardActiveObject()
     fc.requestRenderAll()
 
@@ -1138,6 +1141,27 @@ export function SlideEditor(props: Props) {
         fc.requestRenderAll()
         break // the topmost one under the pointer
       }
+    }
+
+    // Partial eraser: the stroke becomes an inverted mask on every object it crossed
+    let rubPts: Point[] | null = null
+    const showRub = () => {
+      const pts = rubPts!.length > 1 ? rubPts! : [rubPts![0], rubPts![0].add(new Point(0.01, 0))]
+      const line = new Polyline(pts.map(q => ({ x: q.x, y: q.y })), {
+        fill: '', stroke: '#9ca3af', strokeWidth: eraserSizeRef.current, strokeLineCap: 'round', strokeLineJoin: 'round',
+      })
+      showPreview(line)
+    }
+    const rubOut = (pts: Point[], w: number) => {
+      const xs = pts.map(q => q.x), ys = pts.map(q => q.y)
+      const box = { l: Math.min(...xs) - w / 2, t: Math.min(...ys) - w / 2, r: Math.max(...xs) + w / 2, b: Math.max(...ys) + w / 2 }
+      const hit = fc.getObjects().filter(o => {
+        if (o.excludeFromExport || !o.visible || !o.selectable || !o.evented) return false
+        const r = o.getBoundingRect()
+        return r.left < box.r && r.left + r.width > box.l && r.top < box.b && r.top + r.height > box.t
+      })
+      if (!hit.length) return
+      batch(() => { for (const o of hit) eraseFrom(o, pts, w) })
     }
 
     const showPreview = (o: FabricObject | null) => {
@@ -1258,7 +1282,8 @@ export function SlideEditor(props: Props) {
         if (t instanceof Textbox) { t.set({ width: 400 }); t.enterEditing(); fc.requestRenderAll() }
         return
       }
-      if (tool === 'eraser') { erasing = true; eraseAt(e); return }
+      if (tool === 'broom') { erasing = true; eraseAt(e); return }
+      if (tool === 'eraser') { rubPts = [e.scenePoint]; showRub(); return }
       if (isFigureTool(tool)) {
         const o = figureMark(e.scenePoint) as Obj | null
         if (o) { showPreview(null); addShapeObject(o, undefined, false) }
@@ -1293,7 +1318,8 @@ export function SlideEditor(props: Props) {
     }
     const move = (e: TPointerEventInfo) => {
       if (swatch) { showLoupe(e); return }
-      if (tool === 'eraser') { if (erasing) eraseAt(e); return }
+      if (tool === 'broom') { if (erasing) eraseAt(e); return }
+      if (tool === 'eraser') { if (rubPts) { rubPts.push(e.scenePoint); showRub() } return }
       if (isFigureTool(tool)) { showPreview(figureMark(e.scenePoint)); return }
       if (tool === 'iso3' && points.length) {
         showPreview(new Polygon(isoscelesFrom(points[0], e.scenePoint).map(q => ({ x: q.x, y: q.y })), shapePaint()))
@@ -1313,6 +1339,13 @@ export function SlideEditor(props: Props) {
     }
     const up = (e: TPointerEventInfo) => {
       if (tool === 'eraser') {
+        const pts = rubPts
+        rubPts = null
+        showPreview(null)
+        if (pts) rubOut(pts, eraserSizeRef.current)
+        return
+      }
+      if (tool === 'broom') {
         erasing = false
         const objs = [...erased.keys()]
         erased.forEach((op, o) => o.set({ opacity: op }))
@@ -1402,7 +1435,7 @@ export function SlideEditor(props: Props) {
     const fresh = buildTable(spec) as Obj
     const c = o.getCenterPoint()
     fresh.set({ left: c.x, top: c.y, angle: o.angle, opacity: o.opacity })
-    Object.assign(fresh, { uid: o.uid, layer: o.layer, name: o.name, pinned: o.pinned, studentHidden: o.studentHidden, studentDraggable: o.studentDraggable })
+    Object.assign(fresh, { uid: o.uid, layer: o.layer, name: o.name, pinned: o.pinned, studentHidden: o.studentHidden, studentDraggable: o.studentDraggable, clipPath: o.clipPath })
     return batch(() => {
       const i = fc.getObjects().indexOf(o)
       fc.discardActiveObject()
@@ -1604,7 +1637,7 @@ export function SlideEditor(props: Props) {
     const fresh = buildMark(kind, w, MARKS[kind].drag === 'line' ? m.h : h, st) as Obj
     const c = o.getCenterPoint()
     fresh.set({ left: c.x, top: c.y, angle: o.angle, opacity: o.opacity })
-    Object.assign(fresh, { uid: o.uid, layer: o.layer, name: o.name, pinned: o.pinned, studentHidden: o.studentHidden, studentDraggable: o.studentDraggable })
+    Object.assign(fresh, { uid: o.uid, layer: o.layer, name: o.name, pinned: o.pinned, studentHidden: o.studentHidden, studentDraggable: o.studentDraggable, clipPath: o.clipPath })
     batch(() => {
       const i = fc.getObjects().indexOf(o)
       fc.discardActiveObject()
@@ -1716,7 +1749,8 @@ export function SlideEditor(props: Props) {
             sections={[{ items: BASIC_LINES.map(k => markItem(k)) }]} />
           <Tool on={drawing === 'pencil'} onClick={() => setDrawingMode(drawing === 'pencil' ? null : 'pencil')} title="Карандаш (Shift — прямая, Esc — выйти)">✏&nbsp;Карандаш</Tool>
           <Tool on={drawing === 'marker'} onClick={() => setDrawingMode(drawing === 'marker' ? null : 'marker')} title="Маркер: полупрозрачный, для выделения (Shift — прямая, Esc — выйти)">🖍&nbsp;Маркер</Tool>
-          <Tool on={tool === 'eraser'} onClick={() => startTool('eraser')} title="Ластик: проведите по линиям и фигурам — сотрутся целиком (Ctrl+Z — вернуть)">⌫&nbsp;Ластик</Tool>
+          <Tool on={tool === 'eraser'} onClick={() => startTool('eraser')} title="Ластик: стирает только то, по чему провели; стёртое место едет вместе с объектом (Ctrl+Z — вернуть)">⌫&nbsp;Ластик</Tool>
+          <Tool on={tool === 'broom'} onClick={() => startTool('broom')} title="Метёлка: проведите по объектам — уберутся целиком (Ctrl+Z — вернуть)">🧹&nbsp;Метёлка</Tool>
           <span style={{ width: 1, alignSelf: 'stretch', background: '#d1d5db', margin: '0 4px' }} />
           <Tool onClick={async () => addFiles(await pickMediaFiles('image/*,application/pdf,.chtrn'))} disabled={!!busy} title="Картинка, страницы PDF или доска Chattern (.chtrn) — её слайды встанут после этого">
             🖼&nbsp;Картинка / PDF
@@ -1800,7 +1834,13 @@ export function SlideEditor(props: Props) {
                 ))}
               </>
             )}
-            {tool && tool !== 'pipette' && tool !== 'polygon' && tool !== 'triangle3' && tool !== 'iso3' && tool !== 'eraser' && tool !== 'text' && (
+            {tool === 'eraser' && (
+              <label style={propLabel} title="Толщина ластика">Размер
+                <input type="number" min={4} max={200} step={4} value={eraserSize} data-testid="eraser-size"
+                  onChange={e => setEraserSize(Math.max(4, Math.min(200, Math.round(Number(e.target.value) || 4))))} style={numInput} />
+              </label>
+            )}
+            {tool && tool !== 'pipette' && tool !== 'polygon' && tool !== 'triangle3' && tool !== 'iso3' && tool !== 'eraser' && tool !== 'broom' && tool !== 'text' && (
               <>
                 <ColorField value={markStyle.stroke} title="Цвет линии" pick={pick} onChange={c => setMarkStyle(m => ({ ...m, stroke: c }))} />
                 <label style={propLabel}>Толщина
@@ -2036,6 +2076,21 @@ function shapePaint(): typeof SHAPE_DEFAULT {
     }
   } catch { return SHAPE_DEFAULT }
 }
+/** Rub a stroke (slide coordinates, width w) out of an object: it joins the object's inverted mask,
+ *  in the object's own coordinates, so the gap moves, turns and scales with it */
+function eraseFrom(o: FabricObject, pts: Point[], w: number) {
+  const inv = util.invertTransform(o.calcTransformMatrix())
+  const local = pts.map(q => q.transform(inv))
+  if (local.length === 1) local.push(local[0].add(new Point(0.01, 0)))
+  const scale = Math.sqrt(Math.abs(o.scaleX * o.scaleY)) || 1
+  const d = local.map((q, i) => `${i ? 'L' : 'M'} ${q.x} ${q.y}`).join(' ')
+  const stroke = new Path(d, { fill: '', stroke: '#000', strokeWidth: w / scale, strokeLineCap: 'round', strokeLineJoin: 'round' })
+  const mask = o.clipPath
+  const old = mask instanceof Group && mask.inverted ? mask.removeAll() : []
+  o.clipPath = new Group([...old, stroke], { inverted: true })
+  o.set('dirty', true)
+}
+
 function rememberShapePaint(patch: Record<string, unknown>) {
   const keep: Record<string, unknown> = {}
   for (const k of ['fill', 'stroke', 'strokeWidth']) if (k in patch) keep[k] = patch[k]
