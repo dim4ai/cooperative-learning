@@ -26,7 +26,7 @@ export const indentOf = (size: number) => size * 1.5
 export const paraGap = (size: number) => size * 0.25
 
 interface Run { text: string; bold?: boolean; italic?: boolean; underline?: boolean; size?: number; color?: string }
-export interface Para { runs: Run[]; list?: 'ul' | 'ol'; level: number; align: 'left' | 'center' | 'right' }
+export interface Para { runs: Run[]; list?: 'ul' | 'ol'; level: number; align: 'left' | 'center' | 'right'; /** the list's CSS list-style-type, if chosen */ mark?: string }
 
 type Style = Omit<Run, 'text'>
 
@@ -90,11 +90,12 @@ export function parseRich(html: string): Para[] {
     n.childNodes.forEach(c => inline(c, st, ctx))
   }
   const list = (el: HTMLElement, level: number, kind: 'ul' | 'ol', s: Style, align: Para['align']) => {
+    const mark = el.style.listStyleType || undefined
     el.childNodes.forEach(c => {
       if (c instanceof HTMLElement && (c.tagName === 'UL' || c.tagName === 'OL')) { flush(); list(c, level + 1, c.tagName === 'UL' ? 'ul' : 'ol', s, align); flush() }
       else if (c instanceof HTMLElement && c.tagName === 'LI') {
         flush()
-        const ctx = { list: kind, level, align: alignOf(c, align) }
+        const ctx = { list: kind, level, align: alignOf(c, align), mark }
         open(ctx)
         const st = styleOf(c, s)
         c.childNodes.forEach(k => {
@@ -102,7 +103,7 @@ export function parseRich(html: string): Para[] {
           else { if (!cur) open(ctx); inline(k, st, ctx) }
         })
         flush()
-      } else inline(c, s, { list: kind, level, align })
+      } else inline(c, s, { list: kind, level, align, mark })
     })
   }
 
@@ -117,8 +118,32 @@ export function parseRich(html: string): Para[] {
 const ROMAN = [[10, 'x'], [9, 'ix'], [5, 'v'], [4, 'iv'], [1, 'i']] as const
 const roman = (n: number) => { let s = ''; for (const [v, r] of ROMAN) while (n >= v) { s += r; n -= v } return s }
 const alpha = (n: number) => { let s = ''; while (n > 0) { n--; s = String.fromCharCode(97 + (n % 26)) + s; n = Math.floor(n / 26) } return s }
-/** Markers as the browser shows them in the editor: 1. a. i. and • ◦ ▪ by level */
-function marker(kind: 'ul' | 'ol', level: number, n: number) {
+/** List kinds the editor offers: CSS list-style-type → how it looks */
+export const NUMBERED = [
+  { css: 'decimal', label: '1. 2. 3.' }, { css: 'lower-alpha', label: 'a. b. c.' }, { css: 'upper-alpha', label: 'A. B. C.' },
+  { css: 'lower-roman', label: 'i. ii. iii.' }, { css: 'upper-roman', label: 'I. II. III.' },
+]
+export const BULLETS = [
+  { css: 'disc', label: '•' }, { css: 'circle', label: '◦' }, { css: 'square', label: '▪' },
+  { css: '"▫  "', label: '▫' }, { css: '"▸  "', label: '▸' }, { css: '"–  "', label: '–' },
+]
+
+/** Markers as the browser shows them in the editor: the list's own kind, else 1. a. i. and • ◦ ▪ by level */
+function marker(kind: 'ul' | 'ol', level: number, n: number, css?: string) {
+  if (css) {
+    const q = /^["'](.*)["']$/.exec(css)
+    if (q) return q[1].trim()
+    switch (css) {
+      case 'decimal': return `${n}.`
+      case 'lower-alpha': case 'lower-latin': return `${alpha(n)}.`
+      case 'upper-alpha': case 'upper-latin': return `${alpha(n).toUpperCase()}.`
+      case 'lower-roman': return `${roman(n)}.`
+      case 'upper-roman': return `${roman(n).toUpperCase()}.`
+      case 'disc': return '•'
+      case 'circle': return '◦'
+      case 'square': return '▪'
+    }
+  }
   const k = (level - 1) % 3
   if (kind === 'ul') return ['•', '◦', '▪'][k]
   return (k === 0 ? String(n) : k === 1 ? alpha(n) : roman(n)) + '.'
@@ -162,7 +187,7 @@ export function buildRich(spec: RichSpec): Group {
     if (!text.trim() && first?.size) body.set({ fontSize: first.size })
     parts.push(body)
     if (p.list) {
-      const m = marker(p.list, p.level, counters[p.level - 1])
+      const m = marker(p.list, p.level, counters[p.level - 1], p.mark)
       parts.push(new Textbox(m, {
         left: left - ind, top: y, width: ind * 0.85, originX: 'left', originY: 'top', textAlign: 'right',
         fontSize: firstSize, fontFamily: RICH_FONT, fill: first?.color ?? spec.color, lineHeight: RICH_LINE,
@@ -172,6 +197,9 @@ export function buildRich(spec: RichSpec): Group {
     y += body.height + (pi < paras.length - 1 ? paraGap(spec.size) : 0)
   })
   const H = Math.max(y, spec.size * RICH_LINE)
+  // a word longer than the column widens its paragraph: the box (and the recipe) widen with it
+  const widest = Math.max(W, ...parts.map(o => o.left + o.width))
+  if (widest > W + 0.5) return buildRich({ ...spec, w: Math.ceil(widest) })
   const pad = RICH_PAD
   const box = new Rect({
     left: -pad, top: -pad, width: W + 2 * pad, height: H + 2 * pad, originX: 'left', originY: 'top', strokeWidth: 0,

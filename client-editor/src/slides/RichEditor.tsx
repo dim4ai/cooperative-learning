@@ -1,17 +1,24 @@
 // The rich text field over the slide: the browser's own editing (selection, lists, Tab to nest),
 // a small toolbar above it. On «Готово» / click away / Esc the HTML goes back to the slide object.
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { ColorField } from './controls'
-import { RICH_FONT, RICH_LINE, indentOf, paraGap } from './richtext'
+import { BULLETS, NUMBERED, RICH_FONT, RICH_LINE, indentOf, paraGap } from './richtext'
+import { seeThrough } from './table'
 
 const SIZES = [16, 20, 24, 28, 32, 36, 40, 48, 56, 64, 72, 80, 96, 120]
 
-export function RichEditor({ html, size, color, width, bg, left, top, scale, onDone }: {
-  html: string; size: number; color: string; width: number; bg?: string
+export interface RichLook { bg?: string; bgAlpha?: number }
+
+export function RichEditor({ html, size, color, width, bg, bgAlpha, left, top, scale, onDone }: {
+  html: string; size: number; color: string; width: number; bg?: string; bgAlpha?: number
   /** screen position of the text column's top-left, and slide→screen scale */
   left: number; top: number; scale: number
-  onDone: (html: string) => void
+  onDone: (html: string, look: RichLook) => void
 }) {
+  const [look, setLookState] = useState<RichLook>({ bg, bgAlpha })
+  const lookRef = useRef(look)
+  const setLook = (l: RichLook) => { lookRef.current = l; setLookState(l) }
+  const [curSize, setCurSize] = useState(size)
   const wrap = useRef<HTMLDivElement>(null)
   const ed = useRef<HTMLDivElement>(null)
   const saved = useRef<Range | null>(null)
@@ -20,7 +27,7 @@ export function RichEditor({ html, size, color, width, bg, left, top, scale, onD
   const finish = () => {
     if (done.current) return
     done.current = true
-    onDone((ed.current?.innerHTML ?? '').replace(/​/g, ''))
+    onDone((ed.current?.innerHTML ?? '').replace(/​/g, ''), lookRef.current)
   }
 
   useEffect(() => {
@@ -36,7 +43,11 @@ export function RichEditor({ html, size, color, width, bg, left, top, scale, onD
     sel.addRange(r)
     const keep = () => {
       const s = window.getSelection()
-      if (s && s.rangeCount && el.contains(s.anchorNode)) saved.current = s.getRangeAt(0).cloneRange()
+      if (!s || !s.rangeCount || !el.contains(s.anchorNode)) return
+      saved.current = s.getRangeAt(0).cloneRange()
+      const at = s.anchorNode!.nodeType === Node.TEXT_NODE ? s.anchorNode!.parentElement : (s.anchorNode as HTMLElement)
+      const px = at ? parseFloat(getComputedStyle(at).fontSize) : NaN
+      if (px > 0) setCurSize(Math.round(px))
     }
     document.addEventListener('selectionchange', keep)
     // the press that opened the field may still move the focus: refocus once instead of closing
@@ -64,6 +75,7 @@ export function RichEditor({ html, size, color, width, bg, left, top, scale, onD
   const cmd = (name: string, value?: string) => { restore(); document.execCommand(name, false, value) }
 
   const setSize = (px: number) => {
+    setCurSize(px)
     restore()
     const s = window.getSelection()!
     if (!s.rangeCount) return
@@ -97,6 +109,28 @@ export function RichEditor({ html, size, color, width, bg, left, top, scale, onD
     if (first && last) { const n = document.createRange(); n.setStartBefore(first); n.setEndAfter(last); s.removeAllRanges(); s.addRange(n) }
   }
 
+  /** Make the paragraph a list of this kind (or change the kind of the list it is in) */
+  const applyList = (kind: 'ol' | 'ul', css: string | null) => {
+    restore()
+    const listOf = (): HTMLElement | null => {
+      const s = window.getSelection()
+      let n: Node | null = s?.anchorNode ?? null
+      // the caret may sit on the field itself, before the list it just got
+      if (n && n === ed.current && s) n = n.childNodes[s.anchorOffset] ?? n.childNodes[s.anchorOffset - 1] ?? null
+      if (n instanceof HTMLElement && n !== ed.current && !n.closest('li')) { const inner = n.querySelector('ol, ul'); if (inner) return inner as HTMLElement }
+      while (n && n !== ed.current) { if (n instanceof HTMLElement && (n.tagName === 'OL' || n.tagName === 'UL')) return n; n = n.parentNode }
+      return null
+    }
+    const cur = listOf()
+    if (css === null) { // «Убрать список»
+      if (cur) document.execCommand(cur.tagName === 'OL' ? 'insertOrderedList' : 'insertUnorderedList')
+      return
+    }
+    if (!cur || cur.tagName.toLowerCase() !== kind) document.execCommand(kind === 'ol' ? 'insertOrderedList' : 'insertUnorderedList')
+    const list = listOf()
+    if (list) list.style.listStyleType = css
+  }
+
   const inList = () => {
     const s = window.getSelection()
     let n: Node | null = s?.anchorNode ?? null
@@ -128,22 +162,33 @@ export function RichEditor({ html, size, color, width, bg, left, top, scale, onD
         <B title="Жирный (Ctrl+B)" on={() => cmd('bold')}><b>Ж</b></B>
         <B title="Курсив (Ctrl+I)" on={() => cmd('italic')}><i style={{ fontFamily: 'serif' }}>К</i></B>
         <B title="Подчёркнутый (Ctrl+U)" on={() => cmd('underline')}><u>Ч</u></B>
-        <select value="" title="Размер букв: выделенных или тех, что напишете дальше" data-testid="rich-size"
+        <select value={curSize} title="Размер букв: выделенных или тех, что напишете дальше" data-testid="rich-size"
           onChange={e => { const v = Number(e.target.value); if (v) setSize(v) }}
           style={{ height: 28, border: '1px solid #d1d5db', borderRadius: 4, fontSize: 13 }}>
-          <option value="">Размер</option>
-          {SIZES.map(s => <option key={s} value={s}>{s}</option>)}
+          {[...new Set([...SIZES, curSize])].sort((a, b) => a - b).map(s => <option key={s} value={s}>{s}</option>)}
         </select>
         <ColorField value={color} title="Цвет выделенных букв" onChange={c => cmd('foreColor', c)} />
         <span style={{ width: 1, alignSelf: 'stretch', background: '#d1d5db', margin: '0 2px' }} />
-        <B title="Список с точками" on={() => cmd('insertUnorderedList')}>•&nbsp;≡</B>
-        <B title="Нумерованный список" on={() => cmd('insertOrderedList')}>1.&nbsp;≡</B>
+        <ListMenu label="•&nbsp;≡" title="Список с метками: точки, кружки, квадратики, треугольники…" testId="rich-bullets"
+          items={BULLETS} onPick={css => applyList('ul', css)} />
+        <ListMenu label="1.&nbsp;≡" title="Нумерованный список: цифры, буквы, римские" testId="rich-numbered"
+          items={NUMBERED} onPick={css => applyList('ol', css)} />
         <B title="Уровень вглубь (Tab)" on={() => cmd('indent')}>⇥</B>
         <B title="Уровень назад (Shift+Tab)" on={() => cmd('outdent')}>⇤</B>
         <span style={{ width: 1, alignSelf: 'stretch', background: '#d1d5db', margin: '0 2px' }} />
         <B title="По левому краю" on={() => cmd('justifyLeft')}>⇤≡</B>
         <B title="По центру" on={() => cmd('justifyCenter')}>≡</B>
         <B title="По правому краю" on={() => cmd('justifyRight')}>≡⇥</B>
+        <span style={{ width: 1, alignSelf: 'stretch', background: '#d1d5db', margin: '0 2px' }} />
+        <label style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 12, color: '#6b7280' }}>Фон
+          <input type="checkbox" checked={!!look.bg} data-testid="rich-edit-bg" onChange={e => setLook({ ...look, bg: e.target.checked ? '#fef9c3' : undefined })} />
+        </label>
+        {look.bg && <ColorField value={look.bg} title="Цвет фона" onChange={c => setLook({ ...look, bg: c })} />}
+        {look.bg && (
+          <input type="number" min={0} max={90} step={5} value={look.bgAlpha ?? 0} title="Прозрачность фона в процентах: 0 — сплошной, 90 — почти не виден"
+            data-testid="rich-edit-bg-alpha" onChange={e => setLook({ ...look, bgAlpha: Math.max(0, Math.min(90, Math.round(Number(e.target.value) || 0))) })}
+            style={{ width: 48, height: 26, border: '1px solid #d1d5db', borderRadius: 4, fontSize: 13 }} />
+        )}
         <span style={{ width: 1, alignSelf: 'stretch', background: '#d1d5db', margin: '0 2px' }} />
         <button type="button" data-testid="rich-done" title="Готово (Esc, Ctrl+Enter или клик мимо)" onMouseDown={e => e.preventDefault()} onClick={finish}
           style={{ height: 28, padding: '0 10px', border: 'none', borderRadius: 4, background: '#2563eb', color: '#fff', cursor: 'pointer', fontSize: 13 }}>✓ Готово</button>
@@ -158,8 +203,38 @@ export function RichEditor({ html, size, color, width, bg, left, top, scale, onD
         style={{
           width, minHeight: size * RICH_LINE, transform: `scale(${scale})`, transformOrigin: '0 0',
           fontSize: size, fontFamily: RICH_FONT, color, lineHeight: RICH_LINE, outline: '2px dashed #4a90e2', outlineOffset: 6,
-          background: bg ?? 'rgba(255,255,255,0.92)', wordBreak: 'break-word', cursor: 'text',
+          background: look.bg ? seeThrough(look.bg, look.bgAlpha) : 'rgba(255,255,255,0.92)', wordBreak: 'break-word', cursor: 'text',
         }} />
     </div>
+  )
+}
+
+/** A list button with its kinds in a drop-down; the text keeps its selection while you pick */
+function ListMenu({ label, title, testId, items, onPick }: {
+  label: string; title: string; testId: string; items: { css: string; label: string }[]; onPick: (css: string | null) => void
+}) {
+  const [open, setOpen] = useState(false)
+  const pick = (css: string | null) => { setOpen(false); onPick(css) }
+  const item: React.CSSProperties = { display: 'block', width: '100%', textAlign: 'left', padding: '5px 10px', border: 'none', background: 'transparent', cursor: 'pointer', fontSize: 14, whiteSpace: 'nowrap' }
+  return (
+    <span style={{ position: 'relative' }}>
+      <button type="button" title={title} data-testid={testId} onMouseDown={e => e.preventDefault()} onClick={() => setOpen(o => !o)}
+        style={{ minWidth: 30, height: 28, padding: '0 6px', border: '1px solid #d1d5db', borderRadius: 4, background: open ? '#dbeafe' : '#fff', cursor: 'pointer', fontSize: 14, color: '#374151' }}>
+        <span dangerouslySetInnerHTML={{ __html: label }} /> ▾
+      </button>
+      {open && (
+        <div role="menu" style={{ position: 'absolute', top: '100%', left: 0, marginTop: 4, zIndex: 2, minWidth: 140, padding: 4, background: '#fff', border: '1px solid #d1d5db', borderRadius: 6, boxShadow: '0 6px 20px rgba(0,0,0,.12)' }}>
+          {items.map(it => (
+            <button key={it.css} type="button" role="menuitem" data-testid={`${testId}-${it.css.replace(/[^a-z]/g, '') || it.label}`}
+              onMouseDown={e => e.preventDefault()} onClick={() => pick(it.css)} style={item}
+              onMouseEnter={e => { e.currentTarget.style.background = '#f3f4f6' }} onMouseLeave={e => { e.currentTarget.style.background = 'transparent' }}>
+              {it.label}
+            </button>
+          ))}
+          <div style={{ borderTop: '1px solid #f3f4f6', margin: '4px 0' }} />
+          <button type="button" role="menuitem" onMouseDown={e => e.preventDefault()} onClick={() => pick(null)} style={{ ...item, color: '#6b7280', fontSize: 13 }}>Убрать список</button>
+        </div>
+      )}
+    </span>
   )
 }

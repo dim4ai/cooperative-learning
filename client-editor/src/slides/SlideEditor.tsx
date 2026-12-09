@@ -1472,7 +1472,7 @@ export function SlideEditor(props: Props) {
     setRichEdit({ obj: o, left: r.left + tl.x * z, top: r.top + tl.y * z, scale: z * Math.abs(o.scaleX), fresh })
   }
 
-  async function finishRich(html: string) {
+  async function finishRich(html: string, look: { bg?: string; bgAlpha?: number } = {}) {
     const ed = richEdit
     if (!ed) return
     setRichEdit(null)
@@ -1481,8 +1481,9 @@ export function SlideEditor(props: Props) {
     try { o.set({ visible: true }) } finally { muted.current-- }
     applyEditorFlags(o)
     if (richEmpty(html)) { removeObjects([o]); return }
-    if (html === o.rich!.html && !ed.fresh) { fcRef.current!.setActiveObject(o); fcRef.current!.requestRenderAll(); refresh(); return }
-    await rebuildRich(o, { html })
+    const r = o.rich!
+    if (html === r.html && look.bg === r.bg && look.bgAlpha === r.bgAlpha && !ed.fresh) { fcRef.current!.setActiveObject(o); fcRef.current!.requestRenderAll(); refresh(); return }
+    await rebuildRich(o, { html, bg: look.bg, bgAlpha: look.bgAlpha })
   }
 
   /** An old plain text box becomes a rich one in the same place, and opens */
@@ -1794,8 +1795,8 @@ export function SlideEditor(props: Props) {
     <div style={{ display: 'flex', gap: 12, alignItems: 'flex-start' }}>
       {richEdit && (
         <RichEditor key={richEdit.obj.uid} html={richEdit.obj.rich!.html} size={richEdit.obj.rich!.size} color={richEdit.obj.rich!.color}
-          width={richEdit.obj.rich!.w} bg={richEdit.obj.rich!.bg} left={richEdit.left} top={richEdit.top} scale={richEdit.scale}
-          onDone={html => void finishRich(html)} />
+          width={richEdit.obj.rich!.w} bg={richEdit.obj.rich!.bg} bgAlpha={richEdit.obj.rich!.bgAlpha} left={richEdit.left} top={richEdit.top} scale={richEdit.scale}
+          onDone={(html, look) => void finishRich(html, look)} />
       )}
       {cellEdit && (
         <textarea key={`${cellEdit.obj.uid}:${cellEdit.index}`} autoFocus data-testid="cell-edit" defaultValue={cellEdit.value}
