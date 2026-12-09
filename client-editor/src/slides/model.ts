@@ -53,6 +53,8 @@ export interface SceneObject {
   formula?: { tex: string; color: string }
   /** Editor-only: uids of the vertex letters «Подписать вершины» put around this figure (to re-place them) */
   vertexLabels?: string[]
+  /** Editor-only: a triangle that keeps its kind while its vertices are dragged; the special vertex (right angle, apex) is points[1] */
+  triKind?: 'right' | 'iso' | 'equi'
   /** Editor-only recipe of a table (a Group of frame, lines, texts): see client-editor slides/table.ts */
   table?: { cols: number; rows: number; header: boolean; cells: string[]; w: number; h: number; fontSize: number; stroke: string; strokeWidth: number; headerFill: string; color: string; colW?: number[]; rowH?: number[]; merges?: { r: number; c: number; rs: number; cs: number }[] }
   [key: string]: unknown

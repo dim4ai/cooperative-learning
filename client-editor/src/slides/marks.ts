@@ -156,6 +156,14 @@ export const SHAPES: Record<ShapeKind, { label: string; icon: string }> = {
 }
 
 export function buildShape(kind: ShapeKind, style: Record<string, unknown>): FabricObject {
+  const o = shapeOf(kind, style)
+  // triangles that keep their kind when a vertex is dragged (the special vertex is points[1])
+  if (kind === 'triangle') (o as FabricObject & { triKind?: string }).triKind = 'equi'
+  if (kind === 'rightTriangle') (o as FabricObject & { triKind?: string }).triKind = 'right'
+  return o
+}
+
+function shapeOf(kind: ShapeKind, style: Record<string, unknown>): FabricObject {
   switch (kind) {
     case 'triangle': return new Polygon([{ x: 140, y: 0 }, { x: 280, y: 140 * Math.sqrt(3) }, { x: 0, y: 140 * Math.sqrt(3) }], style)
     case 'rightTriangle': return new Polygon([{ x: 0, y: 0 }, { x: 0, y: 240 }, { x: 300, y: 240 }], style)

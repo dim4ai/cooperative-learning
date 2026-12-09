@@ -24,7 +24,7 @@ import { mapObjects, normalizeLayers, type SlideLayer } from './model'
 import { CLIP_MIME, getClip, setClip } from './clipboard'
 import type { FormulaSpec, RenderedFormula } from './formula'
 import { DEFAULT_TABLE, MAX_COLS, MAX_ROWS, buildTable, cellAt, cellBox, gridAt, isCovered, mergeCells, mergeOf, unmergeCell, moveEdge, resizeTable, tableEdges, tableShares, type TableSpec } from './table'
-import { angleMark, distToSegment, figureVertices, labelPlaces, letteringOrder, segmentsOf, ticksMark } from './geometry'
+import { angleMark, distToSegment, dragTriangle, figureVertices, isoscelesFrom, labelPlaces, letteringOrder, segmentsOf, ticksMark } from './geometry'
 
 /** Marks set by clicking on a figure: equal angles at a vertex, equal-side ticks on a side */
 type FigureTool = 'angleMark' | 'tickMark'
@@ -106,7 +106,7 @@ export function SlideEditor(props: Props) {
   const [drawing, setDrawing] = useState<null | 'pencil' | 'marker'>(null)
   const [brushes, setBrushes] = useState({ pencil: { color: '#1d4ed8', width: 6 }, marker: { color: '#facc15', width: 24 } })
   // Drawn-by-drag tool (lines, marks, axes), polygon by points, or the slide pipette
-  const [tool, setTool] = useState<null | MarkKind | 'polygon' | 'triangle3' | 'pipette' | 'eraser' | 'text' | FigureTool>(null)
+  const [tool, setTool] = useState<null | MarkKind | 'polygon' | 'triangle3' | 'iso3' | 'pipette' | 'eraser' | 'text' | FigureTool>(null)
   const [markCount, setMarkCount] = useState(1) // arcs / ticks: 1, 2, 3 for different equal pairs
   const markCountRef = useRef(markCount)
   markCountRef.current = markCount
@@ -1025,7 +1025,7 @@ export function SlideEditor(props: Props) {
 
   // ---------- drawn-by-drag tools ----------
 
-  function startTool(t: MarkKind | 'polygon' | 'triangle3' | 'eraser' | 'text' | FigureTool) {
+  function startTool(t: MarkKind | 'polygon' | 'triangle3' | 'iso3' | 'eraser' | 'text' | FigureTool) {
     setDrawingMode(null)
     cancelCrop()
     fcRef.current?.discardActiveObject()
@@ -1126,6 +1126,17 @@ export function SlideEditor(props: Props) {
         return
       }
       const p = e.scenePoint
+      if (tool === 'iso3') {
+        if (!points.length) { points.push(p); return }
+        if (Math.hypot(p.x - points[0].x, p.y - points[0].y) < 10 || Math.abs(p.x - points[0].x) < 5) return
+        const o = new Polygon(isoscelesFrom(points[0], p).map(q => ({ x: q.x, y: q.y })), SHAPE_PAINT) as Obj
+        o.triKind = 'iso'
+        showPreview(null)
+        points.length = 0
+        setTool(null)
+        addShapeObject(o, 'Равнобедренный треугольник')
+        return
+      }
       if (tool === 'triangle3') {
         if (points.length && Math.hypot(p.x - points[points.length - 1].x, p.y - points[points.length - 1].y) < 6) return // same point twice
         points.push(p)
@@ -1144,6 +1155,10 @@ export function SlideEditor(props: Props) {
     const move = (e: TPointerEventInfo) => {
       if (tool === 'eraser') { if (erasing) eraseAt(e); return }
       if (isFigureTool(tool)) { showPreview(figureMark(e.scenePoint)); return }
+      if (tool === 'iso3' && points.length) {
+        showPreview(new Polygon(isoscelesFrom(points[0], e.scenePoint).map(q => ({ x: q.x, y: q.y })), SHAPE_PAINT))
+        return
+      }
       if (tool === 'triangle3' && points.length) {
         const pts = [...points, e.scenePoint].map(q => ({ x: q.x, y: q.y }))
         showPreview(pts.length === 3 ? new Polygon(pts, SHAPE_PAINT) : new Polyline(pts, { ...SHAPE_PAINT, fill: 'transparent' }))
@@ -1153,7 +1168,7 @@ export function SlideEditor(props: Props) {
         showPreview(new Polyline([...points, e.scenePoint].map(q => ({ x: q.x, y: q.y })), { ...SHAPE_PAINT, fill: 'transparent' }))
         return
       }
-      if (!start || tool === 'pipette' || tool === 'polygon' || tool === 'triangle3' || tool === 'text' || isFigureTool(tool)) return
+      if (!start || tool === 'pipette' || tool === 'polygon' || tool === 'triangle3' || tool === 'iso3' || tool === 'text' || isFigureTool(tool)) return
       showPreview(dragMark(tool, start, e.scenePoint, (e.e as MouseEvent).shiftKey))
     }
     const up = (e: TPointerEventInfo) => {
@@ -1165,7 +1180,7 @@ export function SlideEditor(props: Props) {
         if (objs.length) removeObjects(objs)
         return
       }
-      if (!start || tool === 'pipette' || tool === 'polygon' || tool === 'triangle3' || tool === 'text' || isFigureTool(tool)) return
+      if (!start || tool === 'pipette' || tool === 'polygon' || tool === 'triangle3' || tool === 'iso3' || tool === 'text' || isFigureTool(tool)) return
       const end = e.scenePoint
       const s0 = start
       start = null
@@ -1398,6 +1413,23 @@ export function SlideEditor(props: Props) {
     if (prev && prev !== o) toggleEditPoints(prev, false)
     if (on) {
       o.controls = controlsUtils.createPolyControls(o as unknown as Polyline, { cursorStyle: 'pointer' })
+      const kind = o.triKind
+      if (kind && (o as unknown as Polyline).points.length === 3) {
+        // the triangle stays right / isosceles / equilateral: the other vertices follow the dragged one
+        const start = new WeakMap<object, Point[]>()
+        Object.values(o.controls).forEach((c, i) => {
+          c.actionHandler = (_e, transform, x, y) => {
+            const poly = transform.target as unknown as Polyline & Obj
+            if (!start.has(transform)) start.set(transform, figureVertices(poly)!)
+            const v = dragTriangle(kind, start.get(transform)!, i, new Point(x, y))
+            poly.set({ points: v.map(q => ({ x: q.x, y: q.y })), angle: 0, scaleX: 1, scaleY: 1, skewX: 0, skewY: 0, flipX: false, flipY: false })
+            poly.setDimensions()
+            poly.setPositionByOrigin(new Point(poly.pathOffset.x, poly.pathOffset.y), 'center', 'center')
+            poly.setCoords()
+            return true
+          }
+        })
+      }
       o.set({ hasBorders: false, cornerStyle: 'circle', cornerColor: '#4a90e2', cornerSize: 14, transparentCorners: false })
       o.setCoords()
       pointsEditRef.current = o
@@ -1529,7 +1561,7 @@ export function SlideEditor(props: Props) {
             items: [
               { key: 'rect', icon: '▭', label: 'Прямоугольник', onClick: addRect },
               { key: 'ellipse', icon: '◯', label: 'Круг', onClick: addEllipse },
-              { key: 'triangle3', icon: '◬', label: 'Треугольник по точкам', title: 'Кликните три вершины — треугольник любой формы; вершины потом двигаются (двойной клик по нему)', on: tool === 'triangle3', onClick: () => startTool('triangle3') },
+              { key: 'triangle3', icon: '◬', label: 'Треугольник', title: 'Кликните три вершины — треугольник любой формы; вершины потом двигаются (двойной клик по нему)', on: tool === 'triangle3', onClick: () => startTool('triangle3') },
               ...(Object.keys(SHAPES) as ShapeKind[]).filter(k => k !== 'triangle').map(k => ({ key: k, icon: SHAPES[k].icon, label: SHAPES[k].label, onClick: () => addShape(k) })),
               { key: 'table', icon: '▦', label: 'Таблица', title: 'Текст — двойным кликом по клетке; линии тянутся, клетки объединяются. В уроке это просто рисунок', onClick: addTable },
               { key: 'arrow', icon: '➜', label: 'Широкая стрелка', title: 'Фигура-стрелка с заливкой; тонкая стрелка — в «Линиях»', onClick: addArrow },
@@ -1573,7 +1605,13 @@ export function SlideEditor(props: Props) {
           {(toolset === 'math' || toolset === 'science' || toolset === 'all') && markTool('axes')}
           {toolset === 'science' && markTool('arrow')}
           {(toolset === 'math' || toolset === 'all') && (
-            <Tool onClick={() => addShape('triangle')} title="Равносторонний треугольник в середине слайда">{SHAPES.triangle.icon}&nbsp;Равносторонний</Tool>
+            <ToolMenu label="△ Треугольники" title="Треугольники, которые остаются собой, когда двигаешь вершины" testId="menu-triangles" on={tool === 'iso3'} sections={[{
+              items: [
+                { key: 'iso3', icon: '△', label: 'Равнобедренный', title: 'Кликните вершину основания, потом вершину напротив — второй конец основания встанет сам', on: tool === 'iso3', onClick: () => startTool('iso3') },
+                { key: 'equi', icon: '▵', label: 'Равносторонний', title: 'В середине слайда; вершины двигаются, оставаясь равносторонним', onClick: () => addShape('triangle') },
+                { key: 'right', icon: SHAPES.rightTriangle.icon, label: 'Прямоугольный', title: 'Вершины двигаются, угол остаётся прямым', onClick: () => addShape('rightTriangle') },
+              ],
+            }]} />
           )}
           {(toolset === 'math' || toolset === 'all') && (Object.keys(FIGURE_TOOLS) as FigureTool[]).map(k => (
             <Tool key={k} on={tool === k} onClick={() => startTool(k)} title={FIGURE_TOOLS[k].title}>{FIGURE_TOOLS[k].icon}&nbsp;{FIGURE_TOOLS[k].label}</Tool>
@@ -1616,7 +1654,8 @@ export function SlideEditor(props: Props) {
             {tool === 'eraser' && <span style={{ fontSize: 12, color: '#1e40af' }}>Ластик: проведите по линиям и фигурам — сотрутся целиком; Ctrl+Z — вернуть · Esc — выйти</span>}
             {tool === 'text' && <span style={{ fontSize: 12, color: '#1e40af' }}>Кликните на слайде, где писать · Esc — выйти</span>}
             {tool === 'triangle3' && <span style={{ fontSize: 12, color: '#1e40af' }}>Кликните три вершины; потом вершины можно двигать двойным кликом по треугольнику; Esc — отмена</span>}
-            {tool && tool !== 'pipette' && tool !== 'polygon' && tool !== 'triangle3' && tool !== 'eraser' && tool !== 'text' && (
+            {tool === 'iso3' && <span style={{ fontSize: 12, color: '#1e40af' }}>Кликните вершину основания, потом вершину напротив основания; Esc — отмена</span>}
+            {tool && tool !== 'pipette' && tool !== 'polygon' && tool !== 'triangle3' && tool !== 'iso3' && tool !== 'eraser' && tool !== 'text' && (
               <>
                 {!isFigureTool(tool) && <span style={{ fontSize: 12, color: '#1e40af' }}>{MARKS[tool].label}: {MARKS[tool].title.replace(/^[^—]*— ?/, '') || 'проведите мышкой'} · Esc — выйти</span>}
                 <ColorField value={markStyle.stroke} title="Цвет линии" pick={pick} onChange={c => setMarkStyle(m => ({ ...m, stroke: c }))} />

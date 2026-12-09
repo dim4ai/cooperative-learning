@@ -131,3 +131,80 @@ export function letteringOrder(v: Point[]): number[] {
   }
   return [...cw.slice(start), ...cw.slice(0, start)]
 }
+
+// ---------- triangles that keep their kind while a vertex is dragged ----------
+
+export type TriKind = 'right' | 'iso' | 'equi'
+
+const sub = (a: Point, b: Point) => new Point(a.x - b.x, a.y - b.y)
+const dot = (a: Point, b: Point) => a.x * b.x + a.y * b.y
+const unitOf = (a: Point) => { const l = Math.hypot(a.x, a.y) || 1; return new Point(a.x / l, a.y / l) }
+const along = (o: Point, d: Point, t: number) => new Point(o.x + d.x * t, o.y + d.y * t)
+const MIN = 20 // px: a triangle never collapses into a line
+
+/** Isosceles by a base vertex and the apex: the base is horizontal, the apex above (or below) its middle. Order: base, apex, base */
+export function isoscelesFrom(a: Point, apex: Point): Point[] {
+  return [a, apex, new Point(2 * apex.x - a.x, a.y)]
+}
+
+/**
+ * Vertices after vertex i of v (scene points when the drag began) is dragged to m.
+ * v[1] is the special vertex: the right angle (right) or the apex (iso).
+ *  right — an acute vertex slides along the hypotenuse, the other acute stays, the triangle stays similar;
+ *          the right-angle vertex goes where it is pulled, the hypotenuse keeps its line and its middle (Thales circle);
+ *  iso   — the apex slides along the axis, the base stays; a base vertex goes where pulled, the other mirrors it across the axis;
+ *  equi  — the dragged vertex goes where pulled, the next one stays, the third completes the equilateral triangle.
+ */
+export function dragTriangle(kind: TriKind, v: Point[], i: number, m: Point): Point[] {
+  const [A, C, B] = v
+  if (kind === 'right') {
+    const d = unitOf(sub(B, A))
+    if (i === 1) {
+      const M = new Point((A.x + B.x) / 2, (A.y + B.y) / 2)
+      const n = new Point(-d.y, d.x)
+      const side = Math.sign(dot(sub(C, M), n)) || 1
+      const h = dot(sub(m, M), n)
+      const c = h * side < MIN ? along(along(M, d, dot(sub(m, M), d)), n, side * MIN) : m // stay on its side of the hypotenuse
+      const r = Math.hypot(c.x - M.x, c.y - M.y)
+      return [along(M, d, -r), c, along(M, d, r)]
+    }
+    const fixed = i === 0 ? B : A, moving = i === 0 ? A : B
+    const u = unitOf(sub(moving, fixed))
+    const len0 = Math.hypot(moving.x - fixed.x, moving.y - fixed.y)
+    const t = Math.max(MIN * 2, dot(sub(m, fixed), u))
+    const k = t / len0
+    const moved = along(fixed, u, t)
+    const c = new Point(fixed.x + (C.x - fixed.x) * k, fixed.y + (C.y - fixed.y) * k)
+    return i === 0 ? [moved, c, B] : [A, c, moved]
+  }
+  if (kind === 'iso') {
+    const M = new Point((A.x + B.x) / 2, (A.y + B.y) / 2)
+    const ax = unitOf(sub(C, M)) // the axis of symmetry
+    if (i === 1) {
+      let h = dot(sub(m, M), ax)
+      if (h < MIN) h = MIN
+      return [A, along(M, ax, h), B]
+    }
+    // reflect across the axis through the apex
+    const rel = sub(m, C)
+    const p = dot(rel, ax)
+    let mm = m
+    const off = new Point(rel.x - ax.x * p, rel.y - ax.y * p)
+    if (Math.hypot(off.x, off.y) < MIN / 2) { const side = unitOf(sub(i === 0 ? A : B, M)); mm = along(along(C, ax, p), side, MIN / 2) }
+    const r = sub(mm, C), q = dot(r, ax)
+    const mirror = new Point(C.x + 2 * ax.x * q - r.x, C.y + 2 * ax.y * q - r.y)
+    return i === 0 ? [mm, C, mirror] : [mirror, C, mm]
+  }
+  // equilateral
+  const j = (i + 1) % 3, k = (i + 2) % 3
+  const rot = (p: Point, o: Point, s: number) => {
+    const a = s * Math.PI / 3, x = p.x - o.x, y = p.y - o.y
+    return new Point(o.x + x * Math.cos(a) - y * Math.sin(a), o.y + x * Math.sin(a) + y * Math.cos(a))
+  }
+  const sign = Math.hypot(rot(v[i], v[j], 1).x - v[k].x, rot(v[i], v[j], 1).y - v[k].y) < Math.hypot(rot(v[i], v[j], -1).x - v[k].x, rot(v[i], v[j], -1).y - v[k].y) ? 1 : -1
+  const mm = Math.hypot(m.x - v[j].x, m.y - v[j].y) < MIN * 2 ? v[i] : m
+  const out = [...v]
+  out[i] = mm
+  out[k] = rot(mm, v[j], sign)
+  return out
+}
