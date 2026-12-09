@@ -21,7 +21,7 @@ export interface MarkInfo { label: string; icon: string; title: string; drag: Dr
 
 export const MARKS: Record<MarkKind, MarkInfo> = {
   line: { label: 'Линия', icon: '╱', title: 'Прямая линия (Shift — шаг 15°)', drag: 'line' },
-  arrow: { label: 'Вектор', icon: '↗', title: 'Линия со стрелкой (Shift — шаг 15°)', drag: 'line' },
+  arrow: { label: 'Стрелка-вектор', icon: '↗', title: 'Тонкая линия со стрелкой — протяните мышью (Shift — шаг 15°)', drag: 'line' },
   segment: { label: 'Отрезок', icon: '•–•', title: 'Отрезок с точками на концах', drag: 'line' },
   dashed: { label: 'Пунктир', icon: '┄', title: 'Пунктирная линия', drag: 'line' },
   axes: { label: 'Оси координат', icon: '┼', title: 'Оси координат с делениями — растяните рамку', drag: 'box' },

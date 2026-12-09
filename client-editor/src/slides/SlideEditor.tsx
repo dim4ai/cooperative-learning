@@ -101,7 +101,7 @@ export function SlideEditor(props: Props) {
   const [drawing, setDrawing] = useState<null | 'pencil' | 'marker'>(null)
   const [brushes, setBrushes] = useState({ pencil: { color: '#1d4ed8', width: 6 }, marker: { color: '#facc15', width: 24 } })
   // Drawn-by-drag tool (lines, marks, axes), polygon by points, or the slide pipette
-  const [tool, setTool] = useState<null | MarkKind | 'polygon' | 'pipette' | FigureTool>(null)
+  const [tool, setTool] = useState<null | MarkKind | 'polygon' | 'pipette' | 'eraser' | 'text' | FigureTool>(null)
   const [markCount, setMarkCount] = useState(1) // arcs / ticks: 1, 2, 3 for different equal pairs
   const markCountRef = useRef(markCount)
   markCountRef.current = markCount
@@ -331,7 +331,11 @@ export function SlideEditor(props: Props) {
       else if (o?.table && o.selectable) editCellAt(o, e.scenePoint)
     })
     fc.on('text:changed', () => { if (!muted.current) changed({ record: false }) }) // one undo step per edit session…
-    fc.on('text:editing:exited', () => { if (!muted.current) changed() })           // …recorded when editing ends
+    fc.on('text:editing:exited', ({ target }) => {
+      // a text left empty (e.g. the «Текст» tool clicked and nothing typed) goes away
+      if (!target.text.trim()) { setTimeout(() => { if (fc.getObjects().includes(target)) removeObjects([target]) }); return }
+      if (!muted.current) changed() // …recorded when editing ends
+    })
     fc.on('before:path:created', e => { const p = e.path as Obj; p.uid = nanoid(); p.layer = targetLayer() })
     fc.on('path:created', e => {
       // Fabric added the drawing on top of everything; put it on top of its layer instead
@@ -547,9 +551,9 @@ export function SlideEditor(props: Props) {
     refresh()
   }
 
-  function addText(text = 'Текст') {
+  function addText(text = 'Текст', at?: Point) {
     add(new Textbox(text, {
-      left: SLIDE_WIDTH / 2, top: SLIDE_HEIGHT / 2, width: Math.min(1200, Math.max(300, text.length * 28)),
+      left: at?.x ?? SLIDE_WIDTH / 2, top: at?.y ?? SLIDE_HEIGHT / 2, width: Math.min(1200, Math.max(300, text.length * 28)),
       fontSize: 56, fontFamily: 'sans-serif', fill: '#1a1a1a', textAlign: 'center',
     }) as Obj)
   }
@@ -561,7 +565,7 @@ export function SlideEditor(props: Props) {
   const addArrow = () => add(new Polygon(
     [{ x: 0, y: 30 }, { x: 220, y: 30 }, { x: 220, y: 0 }, { x: 300, y: 60 }, { x: 220, y: 120 }, { x: 220, y: 90 }, { x: 0, y: 90 }],
     { ...shapeStyle, fill: '#fde68a', stroke: '#b45309' },
-  ) as Obj, 'Стрелка')
+  ) as Obj, 'Широкая стрелка')
 
   async function addFiles(files: File[]) {
     const fc = fcRef.current!
@@ -1010,7 +1014,7 @@ export function SlideEditor(props: Props) {
 
   // ---------- drawn-by-drag tools ----------
 
-  function startTool(t: MarkKind | 'polygon' | FigureTool) {
+  function startTool(t: MarkKind | 'polygon' | 'eraser' | 'text' | FigureTool) {
     setDrawingMode(null)
     cancelCrop()
     fcRef.current?.discardActiveObject()
@@ -1023,13 +1027,26 @@ export function SlideEditor(props: Props) {
     if (!fc || !tool) return
     fc.selection = false
     fc.skipTargetFind = true
-    fc.defaultCursor = 'crosshair'
+    fc.defaultCursor = tool === 'text' ? 'text' : tool === 'eraser' ? 'cell' : 'crosshair'
     fc.discardActiveObject()
     fc.requestRenderAll()
 
     let start: Point | null = null
     let preview: FabricObject | null = null
     const points: Point[] = []
+    // eraser: objects touched while the button is down, with their opacity — all go at once (one undo step)
+    let erasing = false
+    const erased = new Map<FabricObject, number>()
+    const eraseAt = (e: TPointerEventInfo) => {
+      for (const o of [...fc.getObjects()].reverse()) {
+        if (erased.has(o) || o.excludeFromExport || !o.visible || !o.selectable || !o.evented) continue
+        if (!o.containsPoint(e.scenePoint) || fc.isTargetTransparent(o, e.viewportPoint.x, e.viewportPoint.y)) continue
+        erased.set(o, o.opacity)
+        o.set({ opacity: 0.15 })
+        fc.requestRenderAll()
+        break // the topmost one under the pointer
+      }
+    }
 
     const showPreview = (o: FabricObject | null) => {
       muted.current++
@@ -1084,6 +1101,14 @@ export function SlideEditor(props: Props) {
 
     const down = (e: TPointerEventInfo) => {
       if (tool === 'pipette') { pickPixel(e); return }
+      if (tool === 'text') {
+        setTool(null)
+        addText('', e.scenePoint)
+        const t = fc.getActiveObject()
+        if (t instanceof Textbox) { t.set({ width: 400 }); t.enterEditing(); fc.requestRenderAll() }
+        return
+      }
+      if (tool === 'eraser') { erasing = true; eraseAt(e); return }
       if (isFigureTool(tool)) {
         const o = figureMark(e.scenePoint) as Obj | null
         if (o) { showPreview(null); addShapeObject(o, undefined, false) }
@@ -1099,16 +1124,25 @@ export function SlideEditor(props: Props) {
       start = p
     }
     const move = (e: TPointerEventInfo) => {
+      if (tool === 'eraser') { if (erasing) eraseAt(e); return }
       if (isFigureTool(tool)) { showPreview(figureMark(e.scenePoint)); return }
       if (tool === 'polygon' && points.length) {
         showPreview(new Polyline([...points, e.scenePoint].map(q => ({ x: q.x, y: q.y })), { ...SHAPE_PAINT, fill: 'transparent' }))
         return
       }
-      if (!start || tool === 'pipette' || tool === 'polygon' || isFigureTool(tool)) return
+      if (!start || tool === 'pipette' || tool === 'polygon' || tool === 'text' || isFigureTool(tool)) return
       showPreview(dragMark(tool, start, e.scenePoint, (e.e as MouseEvent).shiftKey))
     }
     const up = (e: TPointerEventInfo) => {
-      if (!start || tool === 'pipette' || tool === 'polygon' || isFigureTool(tool)) return
+      if (tool === 'eraser') {
+        erasing = false
+        const objs = [...erased.keys()]
+        erased.forEach((op, o) => o.set({ opacity: op }))
+        erased.clear()
+        if (objs.length) removeObjects(objs)
+        return
+      }
+      if (!start || tool === 'pipette' || tool === 'polygon' || tool === 'text' || isFigureTool(tool)) return
       const end = e.scenePoint
       const s0 = start
       start = null
@@ -1132,6 +1166,7 @@ export function SlideEditor(props: Props) {
       fc.off('mouse:dblclick', dbl)
       window.removeEventListener('keydown', key)
       showPreview(null)
+      erased.forEach((op, o) => o.set({ opacity: op }))
       fc.selection = true
       fc.skipTargetFind = false
       fc.defaultCursor = 'default'
@@ -1443,17 +1478,16 @@ export function SlideEditor(props: Props) {
       <div style={{ flex: 1, minWidth: 0 }}>
         {/* Tools: the basic row */}
         <div style={toolbar}>
-          <Tool onClick={() => addText()} title="Текст">T&nbsp;Текст</Tool>
-          <Tool onClick={async () => addFiles(await pickMediaFiles('image/*,application/pdf,.chtrn'))} disabled={!!busy} title="Картинка, страницы PDF или доска Chattern (.chtrn) — её слайды встанут после этого">
-            🖼&nbsp;Картинка / PDF
-          </Tool>
+          <Tool on={!tool && !drawing && !cropping} onClick={() => { setDrawingMode(null); setTool(null); cancelCrop() }}
+            title="Выделить и передвинуть: клик — выделить, тянуть — двигать, рамкой по пустому месту — несколько (Esc — сюда же из любого инструмента)">➚&nbsp;Выделить</Tool>
+          <Tool on={tool === 'text'} onClick={() => startTool('text')} title="Текст: кликните на слайде, где писать">T&nbsp;Текст</Tool>
           <ToolMenu label="◇ Фигуры" title="Фигуры" testId="menu-shapes" on={tool === 'polygon'} sections={[{
             items: [
               { key: 'rect', icon: '▭', label: 'Прямоугольник', onClick: addRect },
               { key: 'ellipse', icon: '◯', label: 'Круг', onClick: addEllipse },
               ...(Object.keys(SHAPES) as ShapeKind[]).map(k => ({ key: k, icon: SHAPES[k].icon, label: SHAPES[k].label, onClick: () => addShape(k) })),
               { key: 'table', icon: '▦', label: 'Таблица', title: 'Текст — двойным кликом по клетке; линии тянутся, клетки объединяются. В уроке это просто рисунок', onClick: addTable },
-              { key: 'arrow', icon: '➜', label: 'Стрелка', onClick: addArrow },
+              { key: 'arrow', icon: '➜', label: 'Широкая стрелка', title: 'Фигура-стрелка с заливкой; тонкая стрелка — в «Линиях»', onClick: addArrow },
               { key: 'polygon', icon: '⬠', label: 'Многоугольник по точкам', title: 'Кликайте вершины; закончить — двойной клик, Enter или клик в первую точку', on: tool === 'polygon', onClick: () => startTool('polygon') },
             ],
           }]} />
@@ -1461,6 +1495,11 @@ export function SlideEditor(props: Props) {
             sections={[{ items: BASIC_LINES.map(k => markItem(k)) }]} />
           <Tool on={drawing === 'pencil'} onClick={() => setDrawingMode(drawing === 'pencil' ? null : 'pencil')} title="Карандаш (Shift — прямая, Esc — выйти)">✏&nbsp;Карандаш</Tool>
           <Tool on={drawing === 'marker'} onClick={() => setDrawingMode(drawing === 'marker' ? null : 'marker')} title="Маркер: полупрозрачный, для выделения (Shift — прямая, Esc — выйти)">🖍&nbsp;Маркер</Tool>
+          <Tool on={tool === 'eraser'} onClick={() => startTool('eraser')} title="Ластик: проведите по линиям и фигурам — сотрутся целиком (Ctrl+Z — вернуть)">⌫&nbsp;Ластик</Tool>
+          <span style={{ width: 1, alignSelf: 'stretch', background: '#d1d5db', margin: '0 4px' }} />
+          <Tool onClick={async () => addFiles(await pickMediaFiles('image/*,application/pdf,.chtrn'))} disabled={!!busy} title="Картинка, страницы PDF или доска Chattern (.chtrn) — её слайды встанут после этого">
+            🖼&nbsp;Картинка / PDF
+          </Tool>
           <span style={{ flex: 1 }} />
           <Tool onClick={undo} disabled={!h.past.length} title="Отменить (Ctrl+Z)">↶</Tool>
           <Tool onClick={redo} disabled={!h.future.length} title="Повторить (Ctrl+Shift+Z)">↷</Tool>
@@ -1526,7 +1565,9 @@ export function SlideEditor(props: Props) {
                 ))}
               </>
             )}
-            {tool && tool !== 'pipette' && tool !== 'polygon' && (
+            {tool === 'eraser' && <span style={{ fontSize: 12, color: '#1e40af' }}>Ластик: проведите по линиям и фигурам — сотрутся целиком; Ctrl+Z — вернуть · Esc — выйти</span>}
+            {tool === 'text' && <span style={{ fontSize: 12, color: '#1e40af' }}>Кликните на слайде, где писать · Esc — выйти</span>}
+            {tool && tool !== 'pipette' && tool !== 'polygon' && tool !== 'eraser' && tool !== 'text' && (
               <>
                 {!isFigureTool(tool) && <span style={{ fontSize: 12, color: '#1e40af' }}>{MARKS[tool].label}: {MARKS[tool].title.replace(/^[^—]*— ?/, '') || 'проведите мышкой'} · Esc — выйти</span>}
                 <ColorField value={markStyle.stroke} title="Цвет линии" pick={pick} onChange={c => setMarkStyle(m => ({ ...m, stroke: c }))} />
