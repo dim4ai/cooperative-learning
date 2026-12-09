@@ -11,24 +11,26 @@ export const TOOLSETS: Record<Toolset, string> = {
   all: 'Все',
 }
 
-/** The lesson's subject (the «Предмет» field), for the editor's tool set */
-export const SubjectContext = createContext('')
+/** A set picked by hand in this lesson; it holds while the subject stays the same */
+export interface ToolsetPick { subject: string; set: Toolset }
 
-/** Tool set by the subject text; unknown or empty — all */
+/** The lesson's subject (the «Предмет» field) and the hand-picked set, for the editor's tool row */
+export const SubjectContext = createContext<{ subject: string; pick: ToolsetPick | null; setPick: (p: ToolsetPick | null) => void }>({
+  subject: '', pick: null, setPick: () => {},
+})
+
+/** Tool set by the subject text, any case; unknown or empty — all */
 export function toolsetFor(subject: string): Toolset {
   const s = subject.toLowerCase()
   if (/мат|алгеб|геометр|арифм|вероятн/.test(s)) return 'math'
   if (/рус|литер|чтени|письм|грамот/.test(s)) return 'russian'
-  if (/физ|хим|естеств|окружающ|природ/.test(s)) return 'science'
+  if (/физик|хим|естеств|окружающ|природ|биолог|географ|астроном/.test(s)) return 'science'
   return 'all'
 }
 
-const KEY = 'colearn.editor.toolset'
-export function loadToolsetChoice(): ToolsetChoice {
-  const v = localStorage.getItem(KEY)
-  return v === 'math' || v === 'russian' || v === 'science' || v === 'all' ? v : 'auto'
-}
-export function saveToolsetChoice(v: ToolsetChoice) {
-  if (v === 'auto') localStorage.removeItem(KEY)
-  else localStorage.setItem(KEY, v)
-}
+/** Main school subjects for the «Предмет» picker */
+export const SUBJECTS = [
+  'Математика', 'Алгебра', 'Геометрия', 'Русский язык', 'Литература', 'Литературное чтение',
+  'Окружающий мир', 'Физика', 'Химия', 'Биология', 'География', 'История', 'Обществознание',
+  'Английский язык', 'Информатика', 'Музыка', 'Изобразительное искусство', 'Технология', 'Физическая культура',
+]

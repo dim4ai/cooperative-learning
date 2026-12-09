@@ -2,7 +2,7 @@
 // The scene is loaded once on mount (keyed by slide id) and emitted upward on
 // every change; Fabric owns the live state in between.
 import { Suspense, lazy, useContext, useEffect, useRef, useState } from 'react'
-import { SubjectContext, TOOLSETS, loadToolsetChoice, saveToolsetChoice, toolsetFor, type Toolset, type ToolsetChoice } from './toolset'
+import { SubjectContext, TOOLSETS, toolsetFor, type Toolset } from './toolset'
 import { ActiveSelection, Canvas, Control, controlsUtils, util, Ellipse, FabricImage, Group, Path, PencilBrush, Point, Polygon, Polyline, Rect, Textbox, type FabricObject, type TPointerEventInfo } from 'fabric'
 import type { Scene, SceneObject } from '../types'
 import { SLIDE_HEIGHT, SLIDE_WIDTH } from '../types'
@@ -172,9 +172,8 @@ export function SlideEditor(props: Props) {
   const [expanded, setExpanded] = useState<Set<string>>(new Set())
   const [renaming, setRenaming] = useState<string | null>(null)
   const [active, setActive] = useState<Obj[]>([])
-  const subject = useContext(SubjectContext)
-  const [toolsetChoice, setToolsetChoice] = useState<ToolsetChoice>(loadToolsetChoice)
-  const toolset: Toolset = toolsetChoice === 'auto' ? toolsetFor(subject) : toolsetChoice
+  const { subject, pick: toolsetPick, setPick: setToolsetPick } = useContext(SubjectContext)
+  const toolset: Toolset = toolsetPick?.subject === subject ? toolsetPick.set : toolsetFor(subject)
   // the mode belongs to the selected table: leave it when the selection changes to something else
   useEffect(() => { if (!(active.length === 1 && active[0].table)) setMergeMode(false) }, [active])
   const [, force] = useState(0)
@@ -1742,11 +1741,10 @@ export function SlideEditor(props: Props) {
 
         {/* Tools: the subject row */}
         <div style={{ ...toolbar, background: '#f3f4f6' }} data-testid="subject-tools">
-          <select value={toolset} onChange={e => { const v = e.target.value as ToolsetChoice; setToolsetChoice(v); saveToolsetChoice(v) }}
-            title={toolsetChoice === 'auto' ? 'Инструменты по предмету урока (поле «Предмет»); можно выбрать другой набор' : 'Набор выбран вручную'}
+          <select value={toolset} onChange={e => setToolsetPick({ subject, set: e.target.value as Toolset })}
+            title="Инструменты для предмета: сами ставятся по полю «Предмет» в свойствах урока; можно сменить для этого урока"
             data-testid="toolset" style={{ ...numInput, width: 150 }}>
             {(Object.keys(TOOLSETS) as Toolset[]).map(k => <option key={k} value={k}>{TOOLSETS[k]}</option>)}
-            {toolsetChoice !== 'auto' && <option value="auto">↺ По предмету урока</option>}
           </select>
           {(toolset === 'math' || toolset === 'science' || toolset === 'all') && (
             <Tool onClick={() => setFormula({ obj: null, spec: { tex: '', color: '#1a1a1a' } })} title="Формула: дроби, корни, степени">∑&nbsp;Формула</Tool>

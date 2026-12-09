@@ -8,7 +8,7 @@ import { packLesson, unpackLesson, suggestedFileName, type Media, type LoadedLes
 import { pickLessonFile, saveLessonFile, canSaveInPlace } from './fileAccess'
 import { FeedbackDialog } from './Feedback'
 import { ImportDialog } from './ImportDialog'
-import { SubjectContext } from './slides/toolset'
+import { SubjectContext, type ToolsetPick } from './slides/toolset'
 import { copyBlocks } from './importBlocks'
 import { loadDraft, saveDraft } from './draft'
 import { HomeLink, leavingOnPurpose } from './HomeLink'
@@ -27,6 +27,7 @@ function emptyMeta(): LessonMeta {
 export default function App() {
   const [loaded, setLoaded] = useState(false)
   const [meta, setMeta] = useState<LessonMeta>(emptyMeta())
+  const [toolsetPick, setToolsetPick] = useState<ToolsetPick | null>(null) // this lesson only
   const [blocks, setBlocks] = useState<LessonBlock[]>([])
   const [media, setMedia] = useState<Media>({})
   const [selectedId, setSelectedId] = useState<string | null>(null)
@@ -134,6 +135,7 @@ export default function App() {
   function newLesson() {
     if (!confirmDiscard()) return
     setMeta(emptyMeta())
+    setToolsetPick(null)
     setBlocks([])
     setMedia({})
     setSelectedId(null)
@@ -149,6 +151,7 @@ export default function App() {
       if (!picked) return
       const { lesson, media: m, missing } = await unpackLesson(picked.file)
       setMeta({ ...emptyMeta(), ...lesson.meta })
+      setToolsetPick(null)
       setBlocks(lesson.blocks)
       setMedia(m)
       setSelectedId(null)
@@ -330,7 +333,7 @@ export default function App() {
 
       {/* Right: editor area */}
       <div style={{ flex: 1, overflow: 'auto', background: '#f6efe4' }}>
-        <SubjectContext.Provider value={meta.subject}>
+        <SubjectContext.Provider value={{ subject: meta.subject, pick: toolsetPick, setPick: setToolsetPick }}>
         {selected
           ? <BlockCard key={selected.id} block={selected} earlier={blocks.slice(0, blocks.indexOf(selected)).filter(isWorkBlock)} media={media} onAddMedia={addMedia} onChange={updateBlock} onUpdate={fn => updateBlockWith(selected.id, fn)} onDelete={() => deleteBlock(selected.id)} onError={t => flash(t, true)} />
           : <MetaPanel meta={meta} onChange={m => { setMeta(m); setDirty(true) }} />
