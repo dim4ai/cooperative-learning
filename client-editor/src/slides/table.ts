@@ -50,7 +50,7 @@ export const DEFAULT_TABLE: TableSpec = {
 }
 
 /** #rrggbb with the table's background transparency */
-function seeThrough(hex: string, transparency = 0): string {
+export function seeThrough(hex: string, transparency = 0): string {
   const n = parseInt(hex.slice(1, 7), 16)
   return `rgba(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}, ${Math.max(0, Math.min(1, 1 - transparency / 100))})`
 }

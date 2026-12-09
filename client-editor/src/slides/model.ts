@@ -57,6 +57,8 @@ export interface SceneObject {
   triKind?: 'right' | 'iso' | 'equi'
   /** Editor-only recipe of a table (a Group of frame, lines, texts): see client-editor slides/table.ts */
   table?: { cols: number; rows: number; header: boolean; cells: string[]; w: number; h: number; fontSize: number; stroke: string; strokeWidth: number; headerFill: string; color: string; fill?: string; fillAlpha?: number; colW?: number[]; rowH?: number[]; merges?: { r: number; c: number; rs: number; cs: number }[] }
+  /** Editor-only recipe of a rich text (a Group of a box and textboxes): see client-editor slides/richtext.ts */
+  rich?: { html: string; w: number; size: number; color: string; bg?: string; bgAlpha?: number }
   [key: string]: unknown
 }
 

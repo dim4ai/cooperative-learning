@@ -6,10 +6,10 @@ import { SLIDE_HEIGHT, SLIDE_WIDTH, mapObjects } from './model'
 import { applyPaper } from './paper'
 
 // Our fields travel with Fabric's own JSON
-FabricObject.customProperties = ['uid', 'author', 'mark', 'layer', 'name', 'mediaName', 'pinned', 'studentHidden', 'studentDraggable', 'formula', 'vertexLabels', 'table', 'triKind']
+FabricObject.customProperties = ['uid', 'author', 'mark', 'layer', 'name', 'mediaName', 'pinned', 'studentHidden', 'studentDraggable', 'formula', 'vertexLabels', 'table', 'triKind', 'rich']
 
 export type Obj = FabricObject &
-  Partial<Pick<SceneObject, 'uid' | 'mark' | 'layer' | 'name' | 'mediaName' | 'pinned' | 'studentHidden' | 'studentDraggable' | 'formula' | 'vertexLabels' | 'table' | 'triKind'>>
+  Partial<Pick<SceneObject, 'uid' | 'mark' | 'layer' | 'name' | 'mediaName' | 'pinned' | 'studentHidden' | 'studentDraggable' | 'formula' | 'vertexLabels' | 'table' | 'triKind' | 'rich'>>
 
 /** media name → URL to load it from (blob: in the editor, server URL in a lesson); undefined if absent */
 export type MediaResolver = (name: string) => string | undefined

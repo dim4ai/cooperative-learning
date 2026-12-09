@@ -59,7 +59,7 @@ function Swatch({ color, on, title, onClick, onContextMenu, size = 18 }: {
  * picker with its own pipette), and our slide pipette beside it.
  */
 export function ColorField({ value, onChange, title, pick }: {
-  value: string; onChange: (c: string) => void; title: string; pick: PickColor
+  value: string; onChange: (c: string) => void; title: string; pick?: PickColor
 }) {
   const [open, setOpen] = useState(false)
   const [recent, setRecent] = useState<string[]>([])
@@ -127,11 +127,11 @@ export function ColorField({ value, onChange, title, pick }: {
               <input ref={native} type="color" value={value} onChange={e => onChange(e.target.value)} tabIndex={-1} aria-hidden="true"
                 style={{ position: 'absolute', left: 4, bottom: 0, width: 1, height: 1, opacity: 0, pointerEvents: 'none', border: 0, padding: 0 }} />
             </button>
-            <button title="Пипетка: взять цвет со слайда (левой кнопкой; правой — отмена)" aria-label={`Пипетка: ${title}`} data-testid="pipette"
+            {pick && <button title="Пипетка: взять цвет со слайда (левой кнопкой; правой — отмена)" aria-label={`Пипетка: ${title}`} data-testid="pipette"
               onClick={async () => { setOpen(false); const c = await pick(); if (c) choose(c) }}
               style={{ border: '1px solid #d1d5db', background: '#fff', borderRadius: 4, padding: '3px 6px', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', color: '#374151' }}>
               <PipetteIcon />
-            </button>
+            </button>}
           </div>
         </div>
       )}

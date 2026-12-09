@@ -18,6 +18,8 @@ import {
   type MarkKind, type MarkStyle, type ShapeKind,
 } from './marks'
 import { ColorField, ToolMenu, type PickColor } from './controls'
+import { RICH_DEFAULT, buildRich, htmlFromText, richEmpty, richOrigin, type RichSpec } from './richtext'
+import { RichEditor } from './RichEditor'
 import { applyCrop, cropFrame, isCropped, uncrop } from './crop'
 import { loadInto } from './render'
 import { mapObjects, normalizeLayers, type SlideLayer } from './model'
@@ -201,6 +203,7 @@ export function SlideEditor(props: Props) {
   // Text of a table cell being typed (an input laid over the cell)
   type CellEdit = { obj: Obj; index: number; value: string; box: { left: number; top: number; width: number; height: number; font: number } }
   const [cellEdit, setCellEditState] = useState<CellEdit | null>(null)
+  const [richEdit, setRichEdit] = useState<{ obj: Obj; left: number; top: number; scale: number; fresh: boolean } | null>(null)
   const cellEditRef = useRef<CellEdit | null>(null) // Enter removes the input, and its blur must not finish it twice
   const setCellEdit = (v: CellEdit | null) => { cellEditRef.current = v; setCellEditState(v) }
 
@@ -409,12 +412,15 @@ export function SlideEditor(props: Props) {
       const o = e.target as Obj
       if (o?.mark && (Math.abs(o.scaleX) !== 1 || Math.abs(o.scaleY) !== 1)) rebuildMark(o)
       else if (o?.table && (Math.abs(o.scaleX) !== 1 || Math.abs(o.scaleY) !== 1)) rebuildTable(o)
+      else if (o?.rich && (Math.abs(o.scaleX) !== 1 || Math.abs(o.scaleY) !== 1)) rebuildRich(o)
       else changed()
     })
     fc.on('mouse:dblclick', e => {
       const o = e.target as Obj | undefined
       if (o?.formula && o.selectable) setFormula({ obj: o, spec: o.formula })
       else if (o?.table && o.selectable) editCellAt(o, e.scenePoint)
+      else if (o?.rich && o.selectable) editRich(o)
+      else if (o instanceof Textbox && o.selectable) void textToRich(o as Obj)
       else if (o && o.selectable && isPointsFigure(o)) toggleEditPoints(o)
     })
     // vertex handles end when the figure is no longer the one selected
@@ -645,11 +651,12 @@ export function SlideEditor(props: Props) {
     refresh()
   }
 
-  function addText(text = 'Текст', at?: Point) {
-    add(new Textbox(text, {
-      left: at?.x ?? SLIDE_WIDTH / 2, top: at?.y ?? SLIDE_HEIGHT / 2, width: Math.min(1200, Math.max(300, text.length * 28)),
-      fontSize: 56, fontFamily: 'sans-serif', fill: '#1a1a1a', textAlign: 'center',
-    }) as Obj)
+  /** Pasted plain text: a rich text field, one paragraph per line */
+  function addText(text: string) {
+    const esc = (l: string) => l.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;') || '<br>'
+    const g = buildRich({ ...RICH_DEFAULT, html: text.split(/\r?\n/).map(l => `<div>${esc(l)}</div>`).join(''), w: Math.min(1200, Math.max(RICH_DEFAULT.w, text.length * 14)) }) as Obj
+    g.set({ left: SLIDE_WIDTH / 2, top: SLIDE_HEIGHT / 2 })
+    add(g)
   }
 
   const shapeStyle = () => ({ ...shapePaint(), left: SLIDE_WIDTH / 2, top: SLIDE_HEIGHT / 2 })
@@ -881,7 +888,7 @@ export function SlideEditor(props: Props) {
   function ungroupSelection() {
     const fc = fcRef.current!
     const g = fc.getActiveObject()
-    if (!(g instanceof Group) || g instanceof ActiveSelection) return
+    if (!(g instanceof Group) || g instanceof ActiveSelection || (g as Obj).rich) return // a text stays whole
     batch(() => {
       const index = fc.getObjects().indexOf(g)
       fc.discardActiveObject()
@@ -898,6 +905,7 @@ export function SlideEditor(props: Props) {
     })
     // a table stretched together with its group is redrawn at its new size: cells editable, lines draggable again
     for (const o of fc.getObjects() as Obj[]) if (o.table && (Math.abs(o.scaleX - 1) > 1e-3 || Math.abs(o.scaleY - 1) > 1e-3)) void rebuildTable(o)
+    for (const o of fc.getObjects() as Obj[]) if (o.rich && (Math.abs(o.scaleX - 1) > 1e-3 || Math.abs(o.scaleY - 1) > 1e-3)) void rebuildRich(o)
   }
 
   function select(obj: Obj) {
@@ -1031,6 +1039,8 @@ export function SlideEditor(props: Props) {
     const locked = !!o.pinned || !!l?.locked || !shown
     o.set({ visible: shown, selectable: !locked, evented: !locked, hoverCursor: locked ? 'default' : 'move' })
     if (isLineMark(o)) o.padding = LINE_HIT // a thin line is easy to catch
+    if (o.rich) o.setControlsVisibility({ tl: false, tr: false, bl: false, br: false, mt: false, mb: false }) // only the width; letters keep their size
+    if (o instanceof Textbox) o.editable = false // an old plain text: double click turns it into a rich one
   }
 
   /** Everything not selected becomes selected (and vice versa); pinned objects stay out */
@@ -1277,9 +1287,8 @@ export function SlideEditor(props: Props) {
       if (tool === 'pipette') { pickPixel(e); return }
       if (tool === 'text') {
         setTool(null)
-        addText('', e.scenePoint)
-        const t = fc.getActiveObject()
-        if (t instanceof Textbox) { t.set({ width: 400 }); t.enterEditing(); fc.requestRenderAll() }
+        e.e.preventDefault() // the press must not take the focus from the text field that opens now
+        void addRich(e.scenePoint)
         return
       }
       if (tool === 'broom') { erasing = true; eraseAt(e); return }
@@ -1418,6 +1427,85 @@ export function SlideEditor(props: Props) {
   markStyleRef.current = markStyle
 
   /** A resized mark is redrawn at its new size (a wavy line stays wavy instead of stretching) */
+  // ---------- rich text ----------
+
+  /** The «Текст» tool: an empty text field whose top-left is where the click was, opened for typing */
+  async function addRich(at: Point) {
+    const g = buildRich({ html: '', ...RICH_DEFAULT }) as Obj
+    g.setPositionByOrigin(at, 'left', 'top')
+    add(g)
+    editRich(g, true)
+  }
+
+  /** Rebuilt from its recipe (+ patch); stretched sideways — a new width, letters as they were. The top-left stays. */
+  function rebuildRich(o: Obj, patch: Partial<RichSpec> = {}): Promise<Obj> {
+    const fc = fcRef.current!
+    if (!fc.getObjects().includes(o)) return Promise.resolve(o)
+    const r = o.rich!
+    const spec: RichSpec = { ...r, w: Math.max(60, r.w * Math.abs(o.scaleX)), ...patch }
+    const fresh = buildRich(spec) as Obj
+    const tl = o.translateToOriginPoint(o.getCenterPoint(), 'left', 'top')
+    fresh.set({ angle: o.angle, opacity: o.opacity })
+    fresh.setPositionByOrigin(tl, 'left', 'top')
+    Object.assign(fresh, { uid: o.uid, layer: o.layer, name: o.name, pinned: o.pinned, studentHidden: o.studentHidden, studentDraggable: o.studentDraggable, clipPath: o.clipPath })
+    return batch(() => {
+      const i = fc.getObjects().indexOf(o)
+      fc.discardActiveObject()
+      fc.remove(o)
+      applyEditorFlags(fresh)
+      fc.insertAt(i, fresh)
+      fc.setActiveObject(fresh)
+    }).then(() => { refresh(); return fresh })
+  }
+
+  /** Open the text field over the object (the object hides meanwhile) */
+  function editRich(o: Obj, fresh = false) {
+    const fc = fcRef.current!
+    const g = o as unknown as Group
+    const tl = util.transformPoint(new Point(richOrigin(g)), o.calcTransformMatrix())
+    const r = fc.upperCanvasEl.getBoundingClientRect()
+    const z = fc.getZoom()
+    muted.current++
+    try { o.set({ visible: false }) } finally { muted.current-- }
+    fc.discardActiveObject()
+    fc.requestRenderAll()
+    setRichEdit({ obj: o, left: r.left + tl.x * z, top: r.top + tl.y * z, scale: z * Math.abs(o.scaleX), fresh })
+  }
+
+  async function finishRich(html: string) {
+    const ed = richEdit
+    if (!ed) return
+    setRichEdit(null)
+    const o = ed.obj
+    muted.current++
+    try { o.set({ visible: true }) } finally { muted.current-- }
+    applyEditorFlags(o)
+    if (richEmpty(html)) { removeObjects([o]); return }
+    if (html === o.rich!.html && !ed.fresh) { fcRef.current!.setActiveObject(o); fcRef.current!.requestRenderAll(); refresh(); return }
+    await rebuildRich(o, { html })
+  }
+
+  /** An old plain text box becomes a rich one in the same place, and opens */
+  async function textToRich(t: Obj) {
+    const tb = t as unknown as Textbox
+    const { html, size, color } = htmlFromText(tb)
+    const spec: RichSpec = { html, w: Math.max(60, tb.width * Math.abs(tb.scaleX)), size, color, ...(tb.backgroundColor ? { bg: String(tb.backgroundColor) } : {}) }
+    const fc = fcRef.current!
+    const fresh = buildRich(spec) as Obj
+    const tl = t.translateToOriginPoint(t.getCenterPoint(), 'left', 'top')
+    fresh.set({ angle: t.angle, opacity: t.opacity })
+    fresh.setPositionByOrigin(tl, 'left', 'top')
+    Object.assign(fresh, { uid: t.uid, layer: t.layer, name: t.name, pinned: t.pinned, studentHidden: t.studentHidden, studentDraggable: t.studentDraggable, clipPath: t.clipPath })
+    await batch(() => {
+      const i = fc.getObjects().indexOf(t)
+      fc.discardActiveObject()
+      fc.remove(t)
+      applyEditorFlags(fresh)
+      fc.insertAt(i, fresh)
+    })
+    editRich(fresh)
+  }
+
   // ---------- tables ----------
 
   function addTable() {
@@ -1704,6 +1792,11 @@ export function SlideEditor(props: Props) {
 
   return (
     <div style={{ display: 'flex', gap: 12, alignItems: 'flex-start' }}>
+      {richEdit && (
+        <RichEditor key={richEdit.obj.uid} html={richEdit.obj.rich!.html} size={richEdit.obj.rich!.size} color={richEdit.obj.rich!.color}
+          width={richEdit.obj.rich!.w} bg={richEdit.obj.rich!.bg} left={richEdit.left} top={richEdit.top} scale={richEdit.scale}
+          onDone={html => void finishRich(html)} />
+      )}
       {cellEdit && (
         <textarea key={`${cellEdit.obj.uid}:${cellEdit.index}`} autoFocus data-testid="cell-edit" defaultValue={cellEdit.value}
           title="Enter — новая строка; Ctrl+Enter или клик мимо — готово; Tab — следующая клетка; Esc — отмена"
@@ -1886,6 +1979,30 @@ export function SlideEditor(props: Props) {
           {!busy && !cropping && one && !one.mark && figureVertices(one) && (
             <Tool onClick={() => labelVertices(one)} title="Буквы у вершин снаружи: A — внизу слева, дальше по часовой. Нажать ещё раз — вернуть буквы к вершинам после растягивания">A·B Подписать вершины</Tool>
           )}
+          {!busy && !cropping && one?.rich && (() => {
+            const r = one.rich
+            const patch = (p: Partial<RichSpec>) => rebuildRich(one, p)
+            return (
+              <>
+                <Tool onClick={() => editRich(one)} title="Писать и оформлять: жирный, курсив, размер, цвет, списки (или двойной клик по тексту)">✎ Редактировать текст</Tool>
+                <label style={propLabel} title="Размер букв, где он не задан отдельно">Размер
+                  <input type="number" min={8} max={200} value={r.size} style={numInput} data-testid="rich-base-size"
+                    onChange={e => patch({ size: Math.max(8, Math.min(200, Number(e.target.value) || 8)) })} />
+                </label>
+                <label style={propLabel}>Цвет <ColorField value={toHex(r.color, '#1a1a1a')} onChange={c => patch({ color: c })} title="Цвет букв, где он не задан отдельно" pick={pick} /></label>
+                <label style={propLabel}>Фон
+                  <input type="checkbox" checked={!!r.bg} data-testid="rich-bg" onChange={e => patch({ bg: e.target.checked ? '#fef9c3' : undefined })} />
+                  {!!r.bg && <ColorField value={toHex(r.bg, '#fef9c3')} onChange={c => patch({ bg: c })} title="Цвет фона" pick={pick} />}
+                </label>
+                {!!r.bg && (
+                  <label style={propLabel} title="Прозрачность фона в процентах: 0 — сплошной, 90 — почти не виден; буквы остаются как есть">Прозрачность фона
+                    <input type="number" min={0} max={90} step={5} value={r.bgAlpha ?? 0} style={{ ...numInput, width: 48 }} data-testid="rich-bg-alpha"
+                      onChange={e => patch({ bgAlpha: Math.max(0, Math.min(90, Math.round(Number(e.target.value) || 0))) })} />
+                  </label>
+                )}
+              </>
+            )
+          })()}
           {!busy && !cropping && one?.table && (() => {
             const t = one.table
             const patch = (p: Partial<TableSpec>) => rebuildTable(one, p)
@@ -1935,13 +2052,13 @@ export function SlideEditor(props: Props) {
               {isCropped(one) && <Tool onClick={() => resetCrop(one)} title="Вернуть картинку целиком">⤢ Целиком</Tool>}
             </>
           )}
-          {!busy && one instanceof Group && (
+          {!busy && one instanceof Group && !(one as Obj).rich && (
             <Tool onClick={ungroupSelection} title="Разгруппировать (Ctrl+Shift+G)">⊞ Разгруппировать</Tool>
           )}
           {!busy && one && (
             // the common actions keep their place at the right edge, as one block
             <span style={{ marginLeft: 'auto', display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-              {!one.table && (
+              {!one.table && !one.rich && (
                 <label style={propLabel} title="Прозрачность в процентах: 0 — сплошной, 90 — почти не виден">Прозрачность
                   <input type="number" min={0} max={90} step={5} value={100 - Math.round(one.opacity * 100)} data-testid="transparency"
                     onChange={e => { const v = Math.max(0, Math.min(90, Math.round(Number(e.target.value) || 0))); setProp(one, { opacity: (100 - v) / 100 }) }}
