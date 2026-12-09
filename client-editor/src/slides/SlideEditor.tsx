@@ -1867,6 +1867,14 @@ export function SlideEditor(props: Props) {
                   <input type="number" min={1} max={MAX_ROWS} value={t.rows} style={numInput} data-testid="table-rows"
                     onChange={e => resize(t.cols, Math.max(1, Math.min(MAX_ROWS, Number(e.target.value) || 1)))} />
                 </label>
+                <label style={propLabel} title="Фон клеток; без галочки — без фона">Фон
+                  <input type="checkbox" checked={!!t.fill} onChange={e => patch({ fill: e.target.checked ? '#ffffff' : undefined })} data-testid="table-fill" />
+                  {!!t.fill && <ColorField value={t.fill} onChange={c => patch({ fill: c })} title="Цвет фона таблицы" pick={pick} />}
+                </label>
+                <label style={propLabel} title="Прозрачность фона и шапки: 0% — сплошной; линии и текст остаются как есть">Прозрачность фона
+                  <input type="number" min={0} max={100} step={5} value={t.fillAlpha ?? 0} style={{ ...numInput, width: 52 }} data-testid="table-fill-alpha"
+                    onChange={e => patch({ fillAlpha: Math.max(0, Math.min(100, Math.round(Number(e.target.value) || 0))) })} />%
+                </label>
                 <label style={propLabel}>Шапка
                   <input type="checkbox" checked={t.header} onChange={e => patch({ header: e.target.checked })} />
                   {t.header && <ColorField value={t.headerFill} onChange={c => patch({ headerFill: c })} title="Цвет шапки" pick={pick} />}
@@ -2101,12 +2109,12 @@ function ObjectProps({ obj, set, pick }: { obj: Obj; set: (patch: Record<string,
           </label>
         </>
       )}
-      <label style={propLabel} title="Прозрачность: 0% — сплошной, 90% — почти не виден">Прозрачность
+      {!obj.table && <label style={propLabel} title="Прозрачность: 0% — сплошной, 90% — почти не виден">Прозрачность
         <input type="range" min={0} max={90} value={100 - Math.round(obj.opacity * 100)} onChange={e => set({ opacity: (100 - Number(e.target.value)) / 100 })} style={{ width: 80 }} />
         <input type="number" min={0} max={90} step={5} value={100 - Math.round(obj.opacity * 100)} data-testid="transparency"
           onChange={e => { const v = Math.max(0, Math.min(90, Math.round(Number(e.target.value) || 0))); set({ opacity: (100 - v) / 100 }) }}
           style={{ ...numInput, width: 48 }} />%
-      </label>
+      </label>}
     </>
   )
 }

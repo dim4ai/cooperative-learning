@@ -20,6 +20,10 @@ export interface TableSpec {
   /** shares of the width per column / of the height per row (sum 1); absent — equal */
   colW?: number[]
   rowH?: number[]
+  /** background of the cells (the header has its own color); absent — none */
+  fill?: string
+  /** transparency of the background and the header, 0…100 % (the lines and texts stay solid) */
+  fillAlpha?: number
   /** merged cells: top-left row/column and how many rows/columns they span */
   merges?: Merge[]
 }
@@ -42,7 +46,13 @@ export function isCovered(t: TableSpec, i: number): boolean {
 
 export const DEFAULT_TABLE: TableSpec = {
   cols: 3, rows: 4, header: true, cells: Array(12).fill(''), w: 960, h: 400,
-  fontSize: 32, stroke: '#334155', strokeWidth: 2, headerFill: '#e0e7ff', color: '#1a1a1a',
+  fontSize: 32, stroke: '#334155', strokeWidth: 2, headerFill: '#e0e7ff', color: '#1a1a1a', fill: '#ffffff', fillAlpha: 0,
+}
+
+/** #rrggbb with the table's background transparency */
+function seeThrough(hex: string, transparency = 0): string {
+  const n = parseInt(hex.slice(1, 7), 16)
+  return `rgba(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}, ${Math.max(0, Math.min(1, 1 - transparency / 100))})`
 }
 
 export const MAX_COLS = 12
@@ -147,7 +157,8 @@ export function buildTable(t: TableSpec): FabricObject {
   const x0 = -w / 2, y0 = -h / 2
   const { xs, ys } = tableEdges(t)
   const parts: FabricObject[] = []
-  if (t.header) parts.push(new Rect({ left: 0, top: (ys[0] + ys[1]) / 2, width: w, height: ys[1] - ys[0], fill: t.headerFill, strokeWidth: 0, originX: 'center', originY: 'center' }))
+  if (t.fill) parts.push(new Rect({ left: 0, top: 0, width: w, height: h, fill: seeThrough(t.fill, t.fillAlpha), strokeWidth: 0, originX: 'center', originY: 'center' }))
+  if (t.header) parts.push(new Rect({ left: 0, top: (ys[0] + ys[1]) / 2, width: w, height: ys[1] - ys[0], fill: seeThrough(t.headerFill, t.fillAlpha), strokeWidth: 0, originX: 'center', originY: 'center' }))
   let d = `M ${x0} ${y0} L ${x0 + w} ${y0} L ${x0 + w} ${y0 + h} L ${x0} ${y0 + h} Z`
   const merged = (r: number, c: number) => mergeOf(t, r * cols + c)
   // inner lines, broken where a merged cell spans them
