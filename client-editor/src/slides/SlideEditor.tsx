@@ -1838,11 +1838,6 @@ export function SlideEditor(props: Props) {
               <Tool onClick={() => removeObjects(active)} title="Удалить (Delete)">✕ Удалить</Tool>
             </>
           )}
-          {!busy && !cropping && one && (
-            <input value={one.name ?? ''} placeholder="Название" title="Название объекта (видно в списке слоёв)"
-              onChange={e => { one.name = e.target.value || undefined; changed({ record: false }) }}
-              onBlur={() => changed()} style={{ ...numInput, width: 150 }} />
-          )}
           {!busy && cropping && (
             <>
               <span style={{ fontSize: 12, color: '#92400e' }}>✂ Подвиньте и растяните рамку — останется то, что внутри</span>
