@@ -39,8 +39,24 @@ const RULINGS: Record<Exclude<Paper, 'none'>, Ruling> = {
   calligraphy: { period: 80, rows: [[0, 0.6], [20, 1], [50, 1], [70, 0.6]], slant: { angle: 55, step: 56, alpha: 0.35 } },
 }
 
+/** The closest two lines of a ruling come, in slide px */
+function minGap(r: Ruling): number {
+  const gaps: number[] = []
+  if (r.grid) gaps.push(r.grid)
+  if (r.period && r.rows) {
+    const ys = r.rows.map(([y]) => y).sort((a, b) => a - b)
+    ys.forEach((y, i) => gaps.push((i + 1 < ys.length ? ys[i + 1] : ys[0] + r.period!) - y))
+  }
+  if (r.slant) gaps.push(r.slant.step * Math.sin((r.slant.angle * Math.PI) / 180))
+  return Math.min(...gaps.filter(g => g > 0))
+}
+
+/** Lines closer than this on screen merge into a solid fill (thumbnails, small tiles): the ruling is skipped */
+const MIN_SCREEN_GAP = 3
+
 /** Draw the ruling in slide coordinates; lines are 1 screen pixel wide and pixel-aligned */
 function drawRuling(ctx: CanvasRenderingContext2D, r: Ruling, color: string, zoom: number) {
+  if (minGap(r) * zoom < MIN_SCREEN_GAP) return
   const px = 1 / zoom
   const snap = (v: number) => (Math.round(v * zoom) + 0.5) / zoom // middle of a screen pixel
   ctx.lineWidth = px
