@@ -22,6 +22,18 @@ export function SlidesSection({ slides, media, onAddMedia, onChange, onError, sh
   const word = sheet ? 'лист' : 'слайд'
   const [currentId, setCurrentId] = useState<string | null>(slides[0]?.id ?? null)
   const [preview, setPreview] = useState(false)
+  // F5 — preview instead of reloading the page
+  const hasSlides = slides.length > 0
+  useEffect(() => {
+    if (!hasSlides) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'F5' || e.ctrlKey || e.shiftKey) return
+      e.preventDefault()
+      setPreview(true)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [hasSlides])
   const index = Math.max(0, slides.findIndex(s => s.id === currentId))
   const current = slides[index] as Scene | undefined
 
@@ -95,8 +107,8 @@ export function SlidesSection({ slides, media, onAddMedia, onChange, onError, sh
         ))}
         <button onClick={addSlide} title={sheet ? 'Новый лист' : 'Новый слайд'} style={{ ...dashedBtn, width: 70, flexShrink: 0, fontSize: 20, textAlign: 'center' }}>+</button>
         <span style={{ flex: 1 }} />
-        <button onClick={() => setPreview(true)} title="Как увидят ученик и учитель" style={{
-          alignSelf: 'flex-start', flexShrink: 0, padding: '6px 12px', borderRadius: 4, border: 'none',
+        <button onClick={() => setPreview(true)} title="Как увидят ученик и учитель (F5)" style={{
+          alignSelf: 'flex-end', flexShrink: 0, padding: '6px 12px', borderRadius: 4, border: 'none',
           background: '#1e1e2e', color: '#fff', fontSize: 13,
         }}>▶ Просмотр</button>
       </div>
