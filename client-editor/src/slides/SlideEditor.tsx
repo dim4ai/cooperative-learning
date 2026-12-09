@@ -546,9 +546,10 @@ export function SlideEditor(props: Props) {
   function serializeSelection(fc: Canvas): SceneObject[] {
     const sel = fc.getActiveObject()
     if (sel instanceof ActiveSelection) {
+      const objs = sel.getObjects() as Obj[] // grab first: discarding empties the selection
       fc.discardActiveObject() // returns children to canvas coordinates
-      const out = (sel.getObjects() as Obj[]).map(toSceneObject)
-      fc.setActiveObject(new ActiveSelection(sel.getObjects(), { canvas: fc }))
+      const out = objs.map(toSceneObject)
+      fc.setActiveObject(new ActiveSelection(objs, { canvas: fc }))
       fc.requestRenderAll()
       return out
     }
