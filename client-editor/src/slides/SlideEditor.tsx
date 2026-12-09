@@ -2023,8 +2023,11 @@ function ObjectProps({ obj, set, pick }: { obj: Obj; set: (patch: Record<string,
           </label>
         </>
       )}
-      <label style={propLabel}>Прозрачность
-        <input type="range" min={10} max={100} value={Math.round(obj.opacity * 100)} onChange={e => set({ opacity: Number(e.target.value) / 100 })} style={{ width: 80 }} />
+      <label style={propLabel} title="Прозрачность: 0% — сплошной, 90% — почти не виден">Прозрачность
+        <input type="range" min={0} max={90} value={100 - Math.round(obj.opacity * 100)} onChange={e => set({ opacity: (100 - Number(e.target.value)) / 100 })} style={{ width: 80 }} />
+        <input type="number" min={0} max={90} step={5} value={100 - Math.round(obj.opacity * 100)} data-testid="transparency"
+          onChange={e => { const v = Math.max(0, Math.min(90, Math.round(Number(e.target.value) || 0))); set({ opacity: (100 - v) / 100 }) }}
+          style={{ ...numInput, width: 48 }} />%
       </label>
     </>
   )
