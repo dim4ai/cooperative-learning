@@ -1647,7 +1647,13 @@ export function SlideEditor(props: Props) {
             {PAPERS.map(p => <option key={p.value} value={p.value}>{p.label}</option>)}
           </select>
           {pageRef.current.paper && pageRef.current.paper !== 'none' && (
-            <ColorField value={toHex(pageRef.current.paperColor, DEFAULT_PAPER_COLOR)} onChange={c => setPage({ paperColor: c })} title="Цвет линий разметки" pick={pick} />
+            <label style={propLabel} title="Цвет линий разметки">
+              Линии <ColorField value={toHex(pageRef.current.paperColor, DEFAULT_PAPER_COLOR)} onChange={c => setPage({ paperColor: c })} title="Цвет линий разметки" pick={pick} />
+              {pageRef.current.paperColor && toHex(pageRef.current.paperColor, DEFAULT_PAPER_COLOR) !== toHex(DEFAULT_PAPER_COLOR, DEFAULT_PAPER_COLOR) && (
+                <button onClick={() => setPage({ paperColor: undefined })} title="Вернуть обычный цвет линий" data-testid="paper-color-reset"
+                  style={{ border: '1px solid #d1d5db', background: '#fff', borderRadius: 4, padding: '1px 6px', fontSize: 12, cursor: 'pointer' }}>↺</button>
+              )}
+            </label>
           )}
         </div>
 
