@@ -151,7 +151,7 @@ export function isoscelesFrom(a: Point, apex: Point): Point[] {
  * Vertices after vertex i of v (scene points when the drag began) is dragged to m.
  * v[1] is the special vertex: the right angle (right) or the apex (iso).
  *  right — an acute vertex slides along the hypotenuse, the other acute stays, the triangle stays similar;
- *          the right-angle vertex goes where it is pulled, the hypotenuse keeps its line and its middle (Thales circle);
+ *          the right-angle vertex goes where it is pulled, the legs keep their directions and the hypotenuse its line;
  *  iso   — the apex slides along the axis, the base stays; a base vertex goes where pulled, the other mirrors it across the axis;
  *  equi  — the dragged vertex goes where pulled, the next one stays, the third completes the equilateral triangle.
  */
@@ -160,13 +160,17 @@ export function dragTriangle(kind: TriKind, v: Point[], i: number, m: Point): Po
   if (kind === 'right') {
     const d = unitOf(sub(B, A))
     if (i === 1) {
-      const M = new Point((A.x + B.x) / 2, (A.y + B.y) / 2)
+      // the legs keep their directions, the hypotenuse its line: the triangle stays similar to itself
       const n = new Point(-d.y, d.x)
-      const side = Math.sign(dot(sub(C, M), n)) || 1
-      const h = dot(sub(m, M), n)
-      const c = h * side < MIN ? along(along(M, d, dot(sub(m, M), d)), n, side * MIN) : m // stay on its side of the hypotenuse
-      const r = Math.hypot(c.x - M.x, c.y - M.y)
-      return [along(M, d, -r), c, along(M, d, r)]
+      const side = Math.sign(dot(sub(C, A), n)) || 1
+      const h = dot(sub(m, A), n)
+      const c = h * side < MIN ? along(along(A, d, dot(sub(m, A), d)), n, side * MIN) : m // stay on its side of the hypotenuse
+      const hit = (to: Point) => { // where the leg from c towards `to` (original direction) meets the hypotenuse line
+        const u = unitOf(sub(to, C))
+        const t = dot(sub(A, c), n) / dot(u, n)
+        return along(c, u, t)
+      }
+      return [hit(A), c, hit(B)]
     }
     const fixed = i === 0 ? B : A, moving = i === 0 ? A : B
     const u = unitOf(sub(moving, fixed))
