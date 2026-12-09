@@ -2,7 +2,7 @@
 // coordinate axes — and the extra shapes. Editor-only: in the slide JSON a mark is a
 // plain Fabric Path/Group (players need nothing special); `mark` keeps the recipe so the
 // editor can rebuild it when it is resized (a wavy line stays wavy, not stretched).
-import { FabricText, Group, Path, Polygon, Triangle, Ellipse, type FabricObject } from 'fabric'
+import { FabricText, Group, Path, Polygon, Ellipse, type FabricObject } from 'fabric'
 
 export type MarkKind =
   | 'line' | 'arrow' | 'segment' | 'dashed' | 'axes'
@@ -148,7 +148,7 @@ function buildAxes(w: number, h: number, style: MarkStyle): FabricObject {
 export type ShapeKind = 'triangle' | 'rightTriangle' | 'rhombus' | 'trapezoid' | 'circleOutline'
 
 export const SHAPES: Record<ShapeKind, { label: string; icon: string }> = {
-  triangle: { label: 'Треугольник', icon: '△' },
+  triangle: { label: 'Равносторонний треугольник', icon: '△' },
   rightTriangle: { label: 'Прямоугольный треугольник', icon: '◺' },
   rhombus: { label: 'Ромб', icon: '◇' },
   trapezoid: { label: 'Трапеция', icon: '⏢' },
@@ -157,7 +157,7 @@ export const SHAPES: Record<ShapeKind, { label: string; icon: string }> = {
 
 export function buildShape(kind: ShapeKind, style: Record<string, unknown>): FabricObject {
   switch (kind) {
-    case 'triangle': return new Triangle({ ...style, width: 280, height: 240 })
+    case 'triangle': return new Polygon([{ x: 140, y: 0 }, { x: 280, y: 140 * Math.sqrt(3) }, { x: 0, y: 140 * Math.sqrt(3) }], style)
     case 'rightTriangle': return new Polygon([{ x: 0, y: 0 }, { x: 0, y: 240 }, { x: 300, y: 240 }], style)
     case 'rhombus': return new Polygon([{ x: 140, y: 0 }, { x: 280, y: 170 }, { x: 140, y: 340 }, { x: 0, y: 170 }], style)
     case 'trapezoid': return new Polygon([{ x: 80, y: 0 }, { x: 260, y: 0 }, { x: 340, y: 190 }, { x: 0, y: 190 }], style)

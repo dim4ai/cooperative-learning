@@ -3,7 +3,7 @@
 // every change; Fabric owns the live state in between.
 import { Suspense, lazy, useContext, useEffect, useRef, useState } from 'react'
 import { SubjectContext, TOOLSETS, loadToolsetChoice, saveToolsetChoice, toolsetFor, type Toolset, type ToolsetChoice } from './toolset'
-import { ActiveSelection, Canvas, util, Ellipse, FabricImage, Group, PencilBrush, Point, Polygon, Polyline, Rect, Textbox, type FabricObject, type TPointerEventInfo } from 'fabric'
+import { ActiveSelection, Canvas, controlsUtils, util, Ellipse, FabricImage, Group, PencilBrush, Point, Polygon, Polyline, Rect, Textbox, type FabricObject, type TPointerEventInfo } from 'fabric'
 import type { Scene, SceneObject } from '../types'
 import { SLIDE_HEIGHT, SLIDE_WIDTH } from '../types'
 import { uniqueName, type Media } from '../lessonFile'
@@ -34,7 +34,9 @@ const FIGURE_TOOLS: Record<FigureTool, { label: string; icon: string; title: str
 }
 const isFigureTool = (t: unknown): t is FigureTool => t === 'angleMark' || t === 'tickMark'
 const BASIC_LINES: MarkKind[] = ['line', 'arrow', 'segment', 'dashed']
-const VERTEX_PICK = 40 // slide px around a vertex / side that a click catches
+const VERTEX_PICK = 40
+/** A figure whose vertices can be dragged one by one: a plain polygon (not a line mark) */
+const isPointsFigure = (o: FabricObject) => o instanceof Polygon && !(o as FabricObject & { mark?: unknown }).mark // slide px around a vertex / side that a click catches
 
 type AlignHow = 'left' | 'hcenter' | 'right' | 'top' | 'vcenter' | 'bottom' | 'hspread' | 'vspread'
 const ALIGN: { key: AlignHow; icon: string; label: string; many?: boolean }[] = [
@@ -77,6 +79,9 @@ export function SlideEditor(props: Props) {
   const [edgeDrag, setEdgeDrag] = useState<{ axis: 'col' | 'row'; k: number; d: number } | null>(null)
   // «Объединить клетки» mode on the selected table, and the cells being swept (corners)
   const [mergeMode, setMergeMode] = useState(false)
+  // A triangle/polygon showing handles on its vertices instead of the frame
+  const pointsEditRef = useRef<Obj | null>(null)
+  const [pointsEdit, setPointsEdit] = useState<Obj | null>(null)
   const mergeModeRef = useRef(false)
   mergeModeRef.current = mergeMode
   const [sweep, setSweep] = useState<{ a: { r: number; c: number }; b: { r: number; c: number } } | null>(null)
@@ -101,7 +106,7 @@ export function SlideEditor(props: Props) {
   const [drawing, setDrawing] = useState<null | 'pencil' | 'marker'>(null)
   const [brushes, setBrushes] = useState({ pencil: { color: '#1d4ed8', width: 6 }, marker: { color: '#facc15', width: 24 } })
   // Drawn-by-drag tool (lines, marks, axes), polygon by points, or the slide pipette
-  const [tool, setTool] = useState<null | MarkKind | 'polygon' | 'pipette' | 'eraser' | 'text' | FigureTool>(null)
+  const [tool, setTool] = useState<null | MarkKind | 'polygon' | 'triangle3' | 'pipette' | 'eraser' | 'text' | FigureTool>(null)
   const [markCount, setMarkCount] = useState(1) // arcs / ticks: 1, 2, 3 for different equal pairs
   const markCountRef = useRef(markCount)
   markCountRef.current = markCount
@@ -329,7 +334,12 @@ export function SlideEditor(props: Props) {
       const o = e.target as Obj | undefined
       if (o?.formula && o.selectable) setFormula({ obj: o, spec: o.formula })
       else if (o?.table && o.selectable) editCellAt(o, e.scenePoint)
+      else if (o && o.selectable && isPointsFigure(o)) toggleEditPoints(o)
     })
+    // vertex handles end when the figure is no longer the one selected
+    const endPoints = () => { const o = pointsEditRef.current; if (o && fc.getActiveObject() !== o) toggleEditPoints(o, false) }
+    fc.on('selection:updated', endPoints)
+    fc.on('selection:cleared', endPoints)
     fc.on('text:changed', () => { if (!muted.current) changed({ record: false }) }) // one undo step per edit session…
     fc.on('text:editing:exited', ({ target }) => {
       // a text left empty (e.g. the «Текст» tool clicked and nothing typed) goes away
@@ -398,7 +408,8 @@ export function SlideEditor(props: Props) {
       else if ((e.key === 'Delete' || e.key === 'Backspace') && sel.length) { e.preventDefault(); removeObjects(sel) }
       else if (e.key === 'Escape') {
         setDrawingMode(null); setTool(null); cancelCrop()
-        if (mergeModeRef.current) { setMergeMode(false); return } // first Esc — out of the mode, the table stays selected
+        if (mergeModeRef.current) { setMergeMode(false); return }
+        if (pointsEditRef.current) { toggleEditPoints(pointsEditRef.current, false); return } // first Esc — out of the mode, the table stays selected
         fc.discardActiveObject(); fc.requestRenderAll(); refresh()
       }
       else if (e.key.startsWith('Arrow') && sel.length) {
@@ -1014,7 +1025,7 @@ export function SlideEditor(props: Props) {
 
   // ---------- drawn-by-drag tools ----------
 
-  function startTool(t: MarkKind | 'polygon' | 'eraser' | 'text' | FigureTool) {
+  function startTool(t: MarkKind | 'polygon' | 'triangle3' | 'eraser' | 'text' | FigureTool) {
     setDrawingMode(null)
     cancelCrop()
     fcRef.current?.discardActiveObject()
@@ -1071,7 +1082,7 @@ export function SlideEditor(props: Props) {
       showPreview(null)
       // a double click adds its point twice: drop vertices that repeat the previous one
       const vs = points.filter((p, i) => i === 0 || Math.hypot(p.x - points[i - 1].x, p.y - points[i - 1].y) > 4)
-      if (vs.length >= 3) addShapeObject(new Polygon(vs.map(p => ({ x: p.x, y: p.y })), SHAPE_PAINT) as Obj, 'Многоугольник')
+      if (vs.length >= 3) addShapeObject(new Polygon(vs.map(p => ({ x: p.x, y: p.y })), SHAPE_PAINT) as Obj, vs.length === 3 ? 'Треугольник' : 'Многоугольник')
       points.length = 0
       setTool(null)
     }
@@ -1115,6 +1126,13 @@ export function SlideEditor(props: Props) {
         return
       }
       const p = e.scenePoint
+      if (tool === 'triangle3') {
+        if (points.length && Math.hypot(p.x - points[points.length - 1].x, p.y - points[points.length - 1].y) < 6) return // same point twice
+        points.push(p)
+        if (points.length === 3) finishPolygon()
+        else showPreview(new Polyline([...points, p].map(q => ({ x: q.x, y: q.y })), { ...SHAPE_PAINT, fill: 'transparent' }))
+        return
+      }
       if (tool === 'polygon') {
         if (points.length >= 3 && Math.hypot(p.x - points[0].x, p.y - points[0].y) < 14) { finishPolygon(); return }
         points.push(p)
@@ -1126,11 +1144,16 @@ export function SlideEditor(props: Props) {
     const move = (e: TPointerEventInfo) => {
       if (tool === 'eraser') { if (erasing) eraseAt(e); return }
       if (isFigureTool(tool)) { showPreview(figureMark(e.scenePoint)); return }
+      if (tool === 'triangle3' && points.length) {
+        const pts = [...points, e.scenePoint].map(q => ({ x: q.x, y: q.y }))
+        showPreview(pts.length === 3 ? new Polygon(pts, SHAPE_PAINT) : new Polyline(pts, { ...SHAPE_PAINT, fill: 'transparent' }))
+        return
+      }
       if (tool === 'polygon' && points.length) {
         showPreview(new Polyline([...points, e.scenePoint].map(q => ({ x: q.x, y: q.y })), { ...SHAPE_PAINT, fill: 'transparent' }))
         return
       }
-      if (!start || tool === 'pipette' || tool === 'polygon' || tool === 'text' || isFigureTool(tool)) return
+      if (!start || tool === 'pipette' || tool === 'polygon' || tool === 'triangle3' || tool === 'text' || isFigureTool(tool)) return
       showPreview(dragMark(tool, start, e.scenePoint, (e.e as MouseEvent).shiftKey))
     }
     const up = (e: TPointerEventInfo) => {
@@ -1142,7 +1165,7 @@ export function SlideEditor(props: Props) {
         if (objs.length) removeObjects(objs)
         return
       }
-      if (!start || tool === 'pipette' || tool === 'polygon' || tool === 'text' || isFigureTool(tool)) return
+      if (!start || tool === 'pipette' || tool === 'polygon' || tool === 'triangle3' || tool === 'text' || isFigureTool(tool)) return
       const end = e.scenePoint
       const s0 = start
       start = null
@@ -1367,6 +1390,27 @@ export function SlideEditor(props: Props) {
     )
   }
 
+  /** Vertex handles on/off for a polygon: drag a vertex to change the figure's shape */
+  function toggleEditPoints(o: Obj, on = pointsEditRef.current !== o) {
+    const fc = fcRef.current
+    if (!fc) return
+    const prev = pointsEditRef.current
+    if (prev && prev !== o) toggleEditPoints(prev, false)
+    if (on) {
+      o.controls = controlsUtils.createPolyControls(o as unknown as Polyline, { cursorStyle: 'pointer' })
+      o.set({ hasBorders: false, cornerStyle: 'circle', cornerColor: '#4a90e2', cornerSize: 14, transparentCorners: false })
+      o.setCoords()
+      pointsEditRef.current = o
+    } else {
+      o.controls = controlsUtils.createObjectDefaultControls()
+      o.set({ hasBorders: true, cornerStyle: 'rect', cornerColor: 'rgb(178,204,255)', cornerSize: 13, transparentCorners: true })
+      o.setCoords()
+      if (pointsEditRef.current === o) pointsEditRef.current = null
+    }
+    setPointsEdit(pointsEditRef.current)
+    fc.requestRenderAll()
+  }
+
   function rebuildMark(o: Obj, style?: Partial<MarkStyle>) {
     const fc = fcRef.current!
     const m = o.mark!
@@ -1481,11 +1525,12 @@ export function SlideEditor(props: Props) {
           <Tool on={!tool && !drawing && !cropping} onClick={() => { setDrawingMode(null); setTool(null); cancelCrop() }}
             title="Выделить и передвинуть: клик — выделить, тянуть — двигать, рамкой по пустому месту — несколько (Esc — сюда же из любого инструмента)">➚&nbsp;Выделить</Tool>
           <Tool on={tool === 'text'} onClick={() => startTool('text')} title="Текст: кликните на слайде, где писать">T&nbsp;Текст</Tool>
-          <ToolMenu label="◇ Фигуры" title="Фигуры" testId="menu-shapes" on={tool === 'polygon'} sections={[{
+          <ToolMenu label="◇ Фигуры" title="Фигуры" testId="menu-shapes" on={tool === 'polygon' || tool === 'triangle3'} sections={[{
             items: [
               { key: 'rect', icon: '▭', label: 'Прямоугольник', onClick: addRect },
               { key: 'ellipse', icon: '◯', label: 'Круг', onClick: addEllipse },
-              ...(Object.keys(SHAPES) as ShapeKind[]).map(k => ({ key: k, icon: SHAPES[k].icon, label: SHAPES[k].label, onClick: () => addShape(k) })),
+              { key: 'triangle3', icon: '◬', label: 'Треугольник по точкам', title: 'Кликните три вершины — треугольник любой формы; вершины потом двигаются (двойной клик по нему)', on: tool === 'triangle3', onClick: () => startTool('triangle3') },
+              ...(Object.keys(SHAPES) as ShapeKind[]).filter(k => k !== 'triangle').map(k => ({ key: k, icon: SHAPES[k].icon, label: SHAPES[k].label, onClick: () => addShape(k) })),
               { key: 'table', icon: '▦', label: 'Таблица', title: 'Текст — двойным кликом по клетке; линии тянутся, клетки объединяются. В уроке это просто рисунок', onClick: addTable },
               { key: 'arrow', icon: '➜', label: 'Широкая стрелка', title: 'Фигура-стрелка с заливкой; тонкая стрелка — в «Линиях»', onClick: addArrow },
               { key: 'polygon', icon: '⬠', label: 'Многоугольник по точкам', title: 'Кликайте вершины; закончить — двойной клик, Enter или клик в первую точку', on: tool === 'polygon', onClick: () => startTool('polygon') },
@@ -1527,6 +1572,9 @@ export function SlideEditor(props: Props) {
           )}
           {(toolset === 'math' || toolset === 'science' || toolset === 'all') && markTool('axes')}
           {toolset === 'science' && markTool('arrow')}
+          {(toolset === 'math' || toolset === 'all') && (
+            <Tool onClick={() => addShape('triangle')} title="Равносторонний треугольник в середине слайда">{SHAPES.triangle.icon}&nbsp;Равносторонний</Tool>
+          )}
           {(toolset === 'math' || toolset === 'all') && (Object.keys(FIGURE_TOOLS) as FigureTool[]).map(k => (
             <Tool key={k} on={tool === k} onClick={() => startTool(k)} title={FIGURE_TOOLS[k].title}>{FIGURE_TOOLS[k].icon}&nbsp;{FIGURE_TOOLS[k].label}</Tool>
           ))}
@@ -1567,7 +1615,8 @@ export function SlideEditor(props: Props) {
             )}
             {tool === 'eraser' && <span style={{ fontSize: 12, color: '#1e40af' }}>Ластик: проведите по линиям и фигурам — сотрутся целиком; Ctrl+Z — вернуть · Esc — выйти</span>}
             {tool === 'text' && <span style={{ fontSize: 12, color: '#1e40af' }}>Кликните на слайде, где писать · Esc — выйти</span>}
-            {tool && tool !== 'pipette' && tool !== 'polygon' && tool !== 'eraser' && tool !== 'text' && (
+            {tool === 'triangle3' && <span style={{ fontSize: 12, color: '#1e40af' }}>Кликните три вершины; потом вершины можно двигать двойным кликом по треугольнику; Esc — отмена</span>}
+            {tool && tool !== 'pipette' && tool !== 'polygon' && tool !== 'triangle3' && tool !== 'eraser' && tool !== 'text' && (
               <>
                 {!isFigureTool(tool) && <span style={{ fontSize: 12, color: '#1e40af' }}>{MARKS[tool].label}: {MARKS[tool].title.replace(/^[^—]*— ?/, '') || 'проведите мышкой'} · Esc — выйти</span>}
                 <ColorField value={markStyle.stroke} title="Цвет линии" pick={pick} onChange={c => setMarkStyle(m => ({ ...m, stroke: c }))} />
@@ -1616,6 +1665,9 @@ export function SlideEditor(props: Props) {
             </>
           )}
           {!busy && !cropping && one && <ObjectProps obj={one} pick={pick} set={patch => (one.mark && ('strokeWidth' in patch || 'stroke' in patch) ? rebuildMark(one, patch as Partial<MarkStyle>) : setProp(one, patch))} />}
+          {!busy && !cropping && one && isPointsFigure(one) && (
+            <Tool on={pointsEdit === one} onClick={() => toggleEditPoints(one)} title="Двигать вершины по одной (или двойной клик по фигуре); Esc — обычная рамка">⬠ Двигать вершины</Tool>
+          )}
           {!busy && !cropping && one && !one.mark && figureVertices(one) && (
             <Tool onClick={() => labelVertices(one)} title="Буквы у вершин снаружи: A — внизу слева, дальше по часовой. Нажать ещё раз — вернуть буквы к вершинам после растягивания">A·B Подписать вершины</Tool>
           )}
