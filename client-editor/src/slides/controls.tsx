@@ -141,6 +141,8 @@ export function ColorField({ value, onChange, title, pick }: {
 
 export interface MenuItem {
   key: string; icon: string; label: string; title?: string; on?: boolean; onClick?: () => void
+  /** The menu stays open after the click (steps you repeat, like «one higher») */
+  stay?: boolean
   /** A color item: opens the browser's color picker (it has its own pipette); the menu stays open */
   color?: string; onColor?: (c: string) => void
 }
@@ -193,7 +195,8 @@ export function ToolMenu({ label, title, on, sections, testId }: {
             <div key={i} style={{ borderTop: i ? '1px solid #f3f4f6' : undefined, paddingTop: i ? 4 : 0, marginTop: i ? 4 : 0 }}>
               {s.title && <div style={{ fontSize: 11, color: '#9ca3af', padding: '2px 8px' }}>{s.title}</div>}
               {s.items.map(it => it.onColor ? <ColorItem key={it.key} it={it} /> : (
-                <button key={it.key} role="menuitem" title={it.title ?? it.label} onClick={() => { setOpen(false); it.onClick?.() }} style={{
+                <button key={it.key} role="menuitem" title={it.title ?? it.label} data-testid={testId ? `${testId}-${it.key}` : undefined}
+                  onClick={() => { if (!it.stay) setOpen(false); it.onClick?.() }} style={{
                   ...itemStyle, background: it.on ? '#dbeafe' : 'transparent',
                 }}>
                   <span style={{ width: 28, textAlign: 'center', color: '#1d4ed8' }}>{it.icon}</span>{it.label}

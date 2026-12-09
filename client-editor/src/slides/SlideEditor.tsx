@@ -1822,7 +1822,7 @@ export function SlideEditor(props: Props) {
           {!busy && active.length > 1 && (
             <>
               <span style={{ fontSize: 12, color: '#6b7280' }}>Выделено: {active.length}</span>
-              <LayerSelect layers={layersRef.current} value={active[0].layer} onChange={id => toLayer(active, id)} />
+              <LayerMenu layers={layersRef.current} value={active[0].layer} onLayer={id => toLayer(active, id)} />
               <ToolMenu label="⊞ Выровнять" title={"Выровнять выделенные друг по другу"} testId="menu-align" sections={[
                 { items: ALIGN.filter(a => !a.many).map(a => ({ key: a.key, icon: a.icon, label: a.label, onClick: () => align(a.key) })) },
                 ...(active.length > 2 ? [{ items: ALIGN.filter(a => a.many).map(a => ({ key: a.key, icon: a.icon, label: a.label, title: 'Крайние остаются на месте, остальные — с равными промежутками', onClick: () => align(a.key) })) }] : []),
@@ -1905,11 +1905,7 @@ export function SlideEditor(props: Props) {
                 { items: ALIGN.filter(a => !a.many).map(a => ({ key: a.key, icon: a.icon, label: a.label, onClick: () => align(a.key) })) },
                 ...(false ? [{ items: ALIGN.filter(a => a.many).map(a => ({ key: a.key, icon: a.icon, label: a.label, title: 'Крайние остаются на месте, остальные — с равными промежутками', onClick: () => align(a.key) })) }] : []),
               ]} />
-              <LayerSelect layers={layersRef.current} value={one.layer} onChange={id => toLayer([one], id)} />
-              <Tool onClick={() => move(one, 'top')} title="Поверх всех в своём слое">⤒</Tool>
-              <Tool onClick={() => move(one, 'up')} title="Выше (в своём слое)">↑</Tool>
-              <Tool onClick={() => move(one, 'down')} title="Ниже (в своём слое)">↓</Tool>
-              <Tool onClick={() => move(one, 'bottom')} title="Под всеми в своём слое">⤓</Tool>
+              <LayerMenu layers={layersRef.current} value={one.layer} onLayer={id => toLayer([one], id)} onMove={to => move(one, to)} />
               <Tool onClick={invertSelection} title="Инвертировать выбор: невыбранные станут выбранными">⇄</Tool>
               <Tool onClick={duplicate} title="Дублировать (Ctrl+D)">⧉</Tool>
               <Tool onClick={() => removeObjects([one])} title="Удалить (Delete)">✕</Tool>
@@ -2139,14 +2135,23 @@ function toHex(c: unknown, fallback: string): string {
 }
 
 /** Which layer the selection is in; changing it moves the objects there */
-function LayerSelect({ layers, value, onChange }: { layers: SlideLayer[]; value?: string; onChange: (id: string) => void }) {
+/** «Слой ▾»: move to another layer; order within the layer (one higher/lower keep the menu open for repeats) */
+function LayerMenu({ layers, value, onLayer, onMove }: {
+  layers: SlideLayer[]; value?: string; onLayer: (id: string) => void; onMove?: (to: 'up' | 'down' | 'top' | 'bottom') => void
+}) {
   return (
-    <label style={propLabel} title="Перенести в другой слой">Слой
-      <select value={value ?? ''} onChange={e => onChange(e.target.value)} data-testid="object-layer"
-        style={{ ...numInput, width: 'auto', maxWidth: 130 }}>
-        {[...layers].reverse().map(l => <option key={l.id} value={l.id}>{l.name}{l.locked ? ' 🔒' : ''}</option>)}
-      </select>
-    </label>
+    <ToolMenu label="◫ Слой" title="Перенести в другой слой, поднять или опустить в своём слое" testId="menu-layer" sections={[
+      { title: 'Переместить в слой', items: [...layers].reverse().map(l => ({
+        key: l.id, icon: l.id === value ? '✓' : '', label: l.name + (l.locked ? ' 🔒' : ''), on: l.id === value,
+        onClick: () => { if (l.id !== value) onLayer(l.id) },
+      })) },
+      ...(onMove ? [{ title: 'В своём слое', items: [
+        { key: 'top', icon: '⤒', label: 'Поверх всех', onClick: () => onMove('top') },
+        { key: 'up', icon: '↑', label: 'Выше', stay: true, onClick: () => onMove('up') },
+        { key: 'down', icon: '↓', label: 'Ниже', stay: true, onClick: () => onMove('down') },
+        { key: 'bottom', icon: '⤓', label: 'Под всеми', onClick: () => onMove('bottom') },
+      ] }] : []),
+    ]} />
   )
 }
 
