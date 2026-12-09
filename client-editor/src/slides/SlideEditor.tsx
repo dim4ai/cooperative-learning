@@ -2010,8 +2010,8 @@ export function SlideEditor(props: Props) {
         <span style={{ flex: 1, minHeight: 12 }} />
         {props.onPreview && (
           <button onClick={props.onPreview} title="Как увидят ученик и учитель (F5)" data-testid="preview" style={{
-            alignSelf: 'flex-end', padding: '6px 12px', borderRadius: 4, border: 'none',
-            background: '#1e1e2e', color: '#fff', fontSize: 13, cursor: 'pointer',
+            alignSelf: 'center', padding: '9px 20px', borderRadius: 6, border: 'none',
+            background: '#1e1e2e', color: '#fff', fontSize: 18, cursor: 'pointer',
           }}>▶ Просмотр</button>
         )}
       </div>
