@@ -1,6 +1,7 @@
 // The rich text field over the slide: the browser's own editing (selection, lists, Tab to nest),
 // a small toolbar above it. On «Готово» / click away / Esc the HTML goes back to the slide object.
 import { useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { ColorField } from './controls'
 import { BULLETS, NUMBERED, RICH_FONT, RICH_LINE, indentOf, paraGap } from './richtext'
 import { seeThrough } from './table'
@@ -9,8 +10,10 @@ const SIZES = [16, 20, 24, 28, 32, 36, 40, 48, 56, 64, 72, 80, 96, 120]
 
 export interface RichLook { bg?: string; bgAlpha?: number }
 
-export function RichEditor({ html, size, color, width, bg, bgAlpha, left, top, scale, onDone }: {
+export function RichEditor({ html, size, color, width, bg, bgAlpha, left, top, scale, host, onDone }: {
   html: string; size: number; color: string; width: number; bg?: string; bgAlpha?: number
+  /** where the toolbar goes: the editor's props bar */
+  host: HTMLElement | null
   /** screen position of the text column's top-left, and slide→screen scale */
   left: number; top: number; scale: number
   onDone: (html: string, look: RichLook) => void
@@ -20,6 +23,9 @@ export function RichEditor({ html, size, color, width, bg, bgAlpha, left, top, s
   const setLook = (l: RichLook) => { lookRef.current = l; setLookState(l) }
   const [curSize, setCurSize] = useState(size)
   const wrap = useRef<HTMLDivElement>(null)
+  const bar = useRef<HTMLDivElement>(null)
+  /** the field and its toolbar (which lives elsewhere on the page) count as one */
+  const inside = (n: Node | null) => !!n && (!!wrap.current?.contains(n) || !!bar.current?.contains(n))
   const ed = useRef<HTMLDivElement>(null)
   const saved = useRef<Range | null>(null)
   const done = useRef(false)
@@ -34,7 +40,7 @@ export function RichEditor({ html, size, color, width, bg, bgAlpha, left, top, s
     const el = ed.current!
     el.innerHTML = html
     document.execCommand('styleWithCSS', false, 'true')
-    el.focus()
+    el.focus({ preventScroll: true })
     const r = document.createRange()
     r.selectNodeContents(el)
     r.collapse(false)
@@ -52,24 +58,23 @@ export function RichEditor({ html, size, color, width, bg, bgAlpha, left, top, s
     document.addEventListener('selectionchange', keep)
     // the press that opened the field may still move the focus: refocus once instead of closing
     let armed = false
-    const arm = setTimeout(() => { armed = true; if (!wrap.current?.contains(document.activeElement)) el.focus() }, 200)
+    const arm = setTimeout(() => { armed = true; if (!inside(document.activeElement)) el.focus({ preventScroll: true }) }, 200)
     const away = (e: FocusEvent) => {
-      if (wrap.current?.contains(e.relatedTarget as Node)) return
+      if (!(e.target instanceof Node) || !inside(e.target) || inside(e.relatedTarget as Node)) return
       setTimeout(() => {
-        if (wrap.current?.contains(document.activeElement)) return
-        if (armed) finish(); else el.focus()
+        if (inside(document.activeElement)) return
+        if (armed) finish(); else el.focus({ preventScroll: true })
       })
     }
-    const w = wrap.current!
-    w.addEventListener('focusout', away)
-    return () => { clearTimeout(arm); document.removeEventListener('selectionchange', keep); w.removeEventListener('focusout', away) }
+    document.addEventListener('focusout', away)
+    return () => { clearTimeout(arm); document.removeEventListener('selectionchange', keep); document.removeEventListener('focusout', away) }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
   /** back into the text, with the selection it had */
   const restore = () => {
     const el = ed.current!
-    el.focus()
+    el.focus({ preventScroll: true })
     if (saved.current) { const s = window.getSelection()!; s.removeAllRanges(); s.addRange(saved.current) }
   }
   const cmd = (name: string, value?: string) => { restore(); document.execCommand(name, false, value) }
@@ -145,20 +150,8 @@ export function RichEditor({ html, size, color, width, bg, bgAlpha, left, top, s
       {children}
     </button>
   )
-  return (
-    <div ref={wrap} data-testid="rich-editor" style={{ position: 'fixed', left, top, zIndex: 60 }}>
-      <style>{`
-        .rich-edit ul, .rich-edit ol { margin: 0; padding-left: ${ind}px }
-        .rich-edit div, .rich-edit p, .rich-edit li { margin: 0 0 ${gap}px }
-        .rich-edit ul ul, .rich-edit ol ul { list-style-type: circle }
-        .rich-edit ul ul ul, .rich-edit ol ul ul { list-style-type: square }
-        .rich-edit ol ol { list-style-type: lower-alpha }
-        .rich-edit ol ol ol { list-style-type: lower-roman }
-      `}</style>
-      <div data-testid="rich-toolbar" style={{
-        position: 'absolute', left: 0, bottom: '100%', marginBottom: 6 + 4, display: 'flex', gap: 4, alignItems: 'center', flexWrap: 'nowrap',
-        padding: 4, background: '#f9fafb', border: '1px solid #d1d5db', borderRadius: 6, boxShadow: '0 4px 14px rgba(0,0,0,.12)', whiteSpace: 'nowrap',
-      }}>
+  const toolbar = (
+      <div ref={bar} data-testid="rich-toolbar" style={{ display: 'flex', gap: 4, alignItems: 'center', flexWrap: 'wrap' }}>
         <B title="Жирный (Ctrl+B)" on={() => cmd('bold')}><b>Ж</b></B>
         <B title="Курсив (Ctrl+I)" on={() => cmd('italic')}><i style={{ fontFamily: 'serif' }}>К</i></B>
         <B title="Подчёркнутый (Ctrl+U)" on={() => cmd('underline')}><u>Ч</u></B>
@@ -193,6 +186,18 @@ export function RichEditor({ html, size, color, width, bg, bgAlpha, left, top, s
         <button type="button" data-testid="rich-done" title="Готово (Esc, Ctrl+Enter или клик мимо)" onMouseDown={e => e.preventDefault()} onClick={finish}
           style={{ height: 28, padding: '0 10px', border: 'none', borderRadius: 4, background: '#2563eb', color: '#fff', cursor: 'pointer', fontSize: 13 }}>✓ Готово</button>
       </div>
+  )
+  return (
+    <div ref={wrap} data-testid="rich-editor" style={{ position: 'fixed', left, top, zIndex: 60 }}>
+      <style>{`
+        .rich-edit ul, .rich-edit ol { margin: 0; padding-left: ${ind}px }
+        .rich-edit div, .rich-edit p, .rich-edit li { margin: 0 0 ${gap}px }
+        .rich-edit ul ul, .rich-edit ol ul { list-style-type: circle }
+        .rich-edit ul ul ul, .rich-edit ol ul ul { list-style-type: square }
+        .rich-edit ol ol { list-style-type: lower-alpha }
+        .rich-edit ol ol ol { list-style-type: lower-roman }
+      `}</style>
+      {host && createPortal(toolbar, host)}
       <div ref={ed} className="rich-edit" data-testid="rich-text" contentEditable suppressContentEditableWarning
         onKeyDown={e => {
           e.stopPropagation()

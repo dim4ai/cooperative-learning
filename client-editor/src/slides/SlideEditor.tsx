@@ -1,7 +1,7 @@
 // Editor of one slide: Fabric canvas + toolbar + properties + layers panel.
 // The scene is loaded once on mount (keyed by slide id) and emitted upward on
 // every change; Fabric owns the live state in between.
-import { Suspense, lazy, useContext, useEffect, useRef, useState } from 'react'
+import { Suspense, lazy, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { SubjectContext, TOOLSETS, toolsetFor, type Toolset } from './toolset'
 import { ActiveSelection, Canvas, Control, controlsUtils, util, Ellipse, FabricImage, Group, Path, PencilBrush, Point, Polygon, Polyline, Rect, Textbox, type FabricObject, type TPointerEventInfo } from 'fabric'
 import type { Scene, SceneObject } from '../types'
@@ -204,6 +204,7 @@ export function SlideEditor(props: Props) {
   type CellEdit = { obj: Obj; index: number; value: string; box: { left: number; top: number; width: number; height: number; font: number } }
   const [cellEdit, setCellEditState] = useState<CellEdit | null>(null)
   const [richEdit, setRichEdit] = useState<{ obj: Obj; left: number; top: number; scale: number; fresh: boolean } | null>(null)
+  const [richHost, setRichHost] = useState<HTMLDivElement | null>(null) // the text's tools live in the props bar
   const cellEditRef = useRef<CellEdit | null>(null) // Enter removes the input, and its blur must not finish it twice
   const setCellEdit = (v: CellEdit | null) => { cellEditRef.current = v; setCellEditState(v) }
 
@@ -1459,17 +1460,22 @@ export function SlideEditor(props: Props) {
   }
 
   /** Open the text field over the object (the object hides meanwhile) */
-  function editRich(o: Obj, fresh = false) {
+  /** Where the text field goes on screen: over the object's text column */
+  function richPlace(o: Obj) {
     const fc = fcRef.current!
-    const g = o as unknown as Group
-    const tl = util.transformPoint(new Point(richOrigin(g)), o.calcTransformMatrix())
+    const tl = util.transformPoint(new Point(richOrigin(o as unknown as Group)), o.calcTransformMatrix())
     const r = fc.upperCanvasEl.getBoundingClientRect()
     const z = fc.getZoom()
+    return { left: r.left + tl.x * z, top: r.top + tl.y * z, scale: z * Math.abs(o.scaleX) }
+  }
+
+  function editRich(o: Obj, fresh = false) {
+    const fc = fcRef.current!
     muted.current++
     try { o.set({ visible: false }) } finally { muted.current-- }
     fc.discardActiveObject()
     fc.requestRenderAll()
-    setRichEdit({ obj: o, left: r.left + tl.x * z, top: r.top + tl.y * z, scale: z * Math.abs(o.scaleX), fresh })
+    setRichEdit({ obj: o, ...richPlace(o), fresh })
   }
 
   async function finishRich(html: string, look: { bg?: string; bgAlpha?: number } = {}) {
@@ -1787,6 +1793,24 @@ export function SlideEditor(props: Props) {
 
   // ---------- render ----------
 
+  // the text's tools in the bar above may shift the slide: keep the field over its text
+  useLayoutEffect(() => {
+    if (!richEdit || !fcRef.current) return
+    const p = richPlace(richEdit.obj)
+    if (Math.abs(p.left - richEdit.left) > 0.5 || Math.abs(p.top - richEdit.top) > 0.5) setRichEdit({ ...richEdit, ...p })
+  })
+
+  // …and when the page scrolls or the window changes size
+  const richObj = richEdit?.obj
+  useEffect(() => {
+    if (!richObj) return
+    const follow = () => setRichEdit(ed => (ed ? { ...ed, ...richPlace(ed.obj) } : ed))
+    window.addEventListener('scroll', follow, true)
+    window.addEventListener('resize', follow)
+    return () => { window.removeEventListener('scroll', follow, true); window.removeEventListener('resize', follow) }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [richObj])
+
   const layerList = [...layersRef.current].reverse() // panel lists the topmost layer first
   const one = active.length === 1 ? active[0] : null
   const h = history.current
@@ -1796,7 +1820,7 @@ export function SlideEditor(props: Props) {
       {richEdit && (
         <RichEditor key={richEdit.obj.uid} html={richEdit.obj.rich!.html} size={richEdit.obj.rich!.size} color={richEdit.obj.rich!.color}
           width={richEdit.obj.rich!.w} bg={richEdit.obj.rich!.bg} bgAlpha={richEdit.obj.rich!.bgAlpha} left={richEdit.left} top={richEdit.top} scale={richEdit.scale}
-          onDone={(html, look) => void finishRich(html, look)} />
+          host={richHost} onDone={(html, look) => void finishRich(html, look)} />
       )}
       {cellEdit && (
         <textarea key={`${cellEdit.obj.uid}:${cellEdit.index}`} autoFocus data-testid="cell-edit" defaultValue={cellEdit.value}
@@ -1946,7 +1970,8 @@ export function SlideEditor(props: Props) {
             </span>
           )}
 
-          {!drawing && !tool && (<>
+          {richEdit && <div ref={setRichHost} data-testid="rich-tools" style={{ display: 'flex', flexWrap: 'wrap', gap: 4, alignItems: 'center' }} />}
+          {!drawing && !tool && !richEdit && (<>
           {!busy && !active.length && (
             <span data-testid="shortcuts-hint" style={{ fontSize: 13, color: '#9ca3af', cursor: 'help' }}
               title={'Shift+клик — добавить к выделению\nCtrl+C/V — копировать/вставить, Ctrl+D — дублировать\nCtrl+G — сгруппировать, Delete — удалить, стрелки — сдвинуть\nКартинку можно вставить из буфера или перетащить файлы на слайд'}>
