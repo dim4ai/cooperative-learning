@@ -28,7 +28,32 @@ export function ColorField({ value, onChange, title, pick }: {
   )
 }
 
-export interface MenuItem { key: string; icon: string; label: string; title?: string; on?: boolean; onClick: () => void }
+export interface MenuItem {
+  key: string; icon: string; label: string; title?: string; on?: boolean; onClick?: () => void
+  /** A color item: opens the browser's color picker (it has its own pipette); the menu stays open */
+  color?: string; onColor?: (c: string) => void
+}
+
+function ColorItem({ it }: { it: MenuItem }) {
+  const input = useRef<HTMLInputElement>(null)
+  return (
+    <button role="menuitem" title={it.title ?? it.label} data-testid={`menu-color-${it.key}`}
+      onClick={() => { const el = input.current; if (!el) return; try { el.showPicker() } catch { el.click() } }}
+      style={{ ...itemStyle, background: 'transparent', position: 'relative' }}>
+      <span style={{ width: 28, display: 'flex', justifyContent: 'center' }}>
+        <span style={{ width: 16, height: 16, borderRadius: 3, border: '1px solid #9ca3af', background: it.color }} />
+      </span>
+      {it.label}
+      <input ref={input} type="color" value={it.color} onChange={e => it.onColor?.(e.target.value)} tabIndex={-1} aria-hidden="true"
+        style={{ position: 'absolute', left: 8, bottom: 0, width: 1, height: 1, opacity: 0, pointerEvents: 'none', border: 0, padding: 0 }} />
+    </button>
+  )
+}
+
+const itemStyle: React.CSSProperties = {
+  display: 'flex', alignItems: 'center', gap: 8, width: '100%', textAlign: 'left', padding: '5px 8px', fontSize: 13,
+  border: 'none', borderRadius: 4, cursor: 'pointer', color: '#111827',
+}
 
 /** Toolbar button with a drop-down list; `sections` are separated by a line */
 export function ToolMenu({ label, title, on, sections, testId }: {
@@ -56,10 +81,9 @@ export function ToolMenu({ label, title, on, sections, testId }: {
           {sections.map((s, i) => (
             <div key={i} style={{ borderTop: i ? '1px solid #f3f4f6' : undefined, paddingTop: i ? 4 : 0, marginTop: i ? 4 : 0 }}>
               {s.title && <div style={{ fontSize: 11, color: '#9ca3af', padding: '2px 8px' }}>{s.title}</div>}
-              {s.items.map(it => (
-                <button key={it.key} role="menuitem" title={it.title ?? it.label} onClick={() => { setOpen(false); it.onClick() }} style={{
-                  display: 'flex', alignItems: 'center', gap: 8, width: '100%', textAlign: 'left', padding: '5px 8px', fontSize: 13,
-                  border: 'none', borderRadius: 4, cursor: 'pointer', color: '#111827', background: it.on ? '#dbeafe' : 'transparent',
+              {s.items.map(it => it.onColor ? <ColorItem key={it.key} it={it} /> : (
+                <button key={it.key} role="menuitem" title={it.title ?? it.label} onClick={() => { setOpen(false); it.onClick?.() }} style={{
+                  ...itemStyle, background: it.on ? '#dbeafe' : 'transparent',
                 }}>
                   <span style={{ width: 28, textAlign: 'center', color: '#1d4ed8' }}>{it.icon}</span>{it.label}
                 </button>

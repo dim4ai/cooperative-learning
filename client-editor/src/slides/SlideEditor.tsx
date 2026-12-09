@@ -33,6 +33,7 @@ const FIGURE_TOOLS: Record<FigureTool, { label: string; icon: string; title: str
   tickMark: { label: 'Равные отрезки', icon: '⫽', title: 'Штрихи равенства: кликните у стороны фигуры или у линии' },
 }
 const isFigureTool = (t: unknown): t is FigureTool => t === 'angleMark' || t === 'tickMark'
+const PAPER_ICONS: Record<string, string> = { none: '□', 'grid-s': '▦', 'grid-m': '▦', 'grid-l': '▦', 'lines-s': '☰', 'lines-m': '☰', 'lines-l': '☰', propis: '⫽', calligraphy: '✒' }
 const BASIC_LINES: MarkKind[] = ['line', 'arrow', 'segment', 'dashed']
 const VERTEX_PICK = 40
 /** A figure whose vertices can be dragged one by one: a plain polygon (not a line mark) */
@@ -1639,22 +1640,21 @@ export function SlideEditor(props: Props) {
           <span style={{ flex: 1 }} />
           <Tool onClick={undo} disabled={!h.past.length} title="Отменить (Ctrl+Z)">↶</Tool>
           <Tool onClick={redo} disabled={!h.future.length} title="Повторить (Ctrl+Shift+Z)">↷</Tool>
-          <label style={propLabel} title="Фон слайда">
-            Фон <ColorField value={toHex(pageRef.current.background, '#ffffff')} onChange={c => setPage({ background: c })} title="Цвет фона слайда" pick={pick} />
-          </label>
-          <select value={pageRef.current.paper ?? 'none'} onChange={e => setPage({ paper: e.target.value === 'none' ? undefined : e.target.value })}
-            title="Разметка слайда: клетка, линейка, пропись" data-testid="paper" style={{ ...numInput, width: 'auto' }}>
-            {PAPERS.map(p => <option key={p.value} value={p.value}>{p.label}</option>)}
-          </select>
-          {pageRef.current.paper && pageRef.current.paper !== 'none' && (
-            <label style={propLabel} title="Цвет линий разметки">
-              Линии <ColorField value={toHex(pageRef.current.paperColor, DEFAULT_PAPER_COLOR)} onChange={c => setPage({ paperColor: c })} title="Цвет линий разметки" pick={pick} />
-              {pageRef.current.paperColor && toHex(pageRef.current.paperColor, DEFAULT_PAPER_COLOR) !== toHex(DEFAULT_PAPER_COLOR, DEFAULT_PAPER_COLOR) && (
-                <button onClick={() => setPage({ paperColor: undefined })} title="Вернуть обычный цвет линий" data-testid="paper-color-reset"
-                  style={{ border: '1px solid #d1d5db', background: '#fff', borderRadius: 4, padding: '1px 6px', fontSize: 12, cursor: 'pointer' }}>↺</button>
-              )}
-            </label>
-          )}
+          <ToolMenu label="▦ Сетка" title="Разметка слайда (клетка, линейка, пропись), цвет фона и линий" testId="menu-paper"
+            on={!!pageRef.current.paper && pageRef.current.paper !== 'none'}
+            sections={[
+              { items: PAPERS.map(p => ({
+                key: p.value, label: p.label, icon: PAPER_ICONS[p.value] ?? '▦',
+                on: (pageRef.current.paper ?? 'none') === p.value,
+                onClick: () => setPage({ paper: p.value === 'none' ? undefined : p.value }),
+              })) },
+              { items: [
+                { key: 'background', icon: '', label: 'Фон', title: 'Цвет фона слайда', color: toHex(pageRef.current.background, '#ffffff'), onColor: c => setPage({ background: c }) },
+                { key: 'lines', icon: '', label: 'Линии', title: 'Цвет линий разметки', color: toHex(pageRef.current.paperColor, DEFAULT_PAPER_COLOR), onColor: c => setPage({ paperColor: c }) },
+                ...(pageRef.current.paperColor && toHex(pageRef.current.paperColor, DEFAULT_PAPER_COLOR) !== DEFAULT_PAPER_COLOR
+                  ? [{ key: 'lines-reset', icon: '↺', label: 'Обычный цвет линий', onClick: () => setPage({ paperColor: undefined }) }] : []),
+              ] },
+            ]} />
         </div>
 
         {/* Tools: the subject row */}
