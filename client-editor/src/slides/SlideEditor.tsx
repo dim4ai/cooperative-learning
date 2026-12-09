@@ -1899,7 +1899,7 @@ export function SlideEditor(props: Props) {
           )}
           {!busy && one && (
             <>
-              <span style={{ flex: 1 }} />
+              <span style={{ width: 1, alignSelf: 'stretch', background: '#d1d5db', margin: '0 4px' }} />
               <ToolMenu label="⊞ Выровнять" title={"Выровнять на слайде: по краю или по центру"} testId="menu-align" sections={[
                 { items: ALIGN.filter(a => !a.many).map(a => ({ key: a.key, icon: a.icon, label: a.label, onClick: () => align(a.key) })) },
                 ...(false ? [{ items: ALIGN.filter(a => a.many).map(a => ({ key: a.key, icon: a.icon, label: a.label, title: 'Крайние остаются на месте, остальные — с равными промежутками', onClick: () => align(a.key) })) }] : []),
