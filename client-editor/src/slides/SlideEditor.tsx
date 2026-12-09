@@ -891,6 +891,8 @@ export function SlideEditor(props: Props) {
       fc.insertAt(index, ...items)
       selectObjects(items)
     })
+    // a table stretched together with its group is redrawn at its new size: cells editable, lines draggable again
+    for (const o of fc.getObjects() as Obj[]) if (o.table && (Math.abs(o.scaleX - 1) > 1e-3 || Math.abs(o.scaleY - 1) > 1e-3)) void rebuildTable(o)
   }
 
   function select(obj: Obj) {
