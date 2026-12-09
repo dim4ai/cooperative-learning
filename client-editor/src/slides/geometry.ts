@@ -150,7 +150,7 @@ export function isoscelesFrom(a: Point, apex: Point): Point[] {
 /**
  * Vertices after vertex i of v (scene points when the drag began) is dragged to m.
  * v[1] is the special vertex: the right angle (right) or the apex (iso).
- *  right — an acute vertex slides along the hypotenuse, the other acute stays, the triangle stays similar;
+ *  right — an acute vertex goes where pulled, the other acute stays, the right-angle vertex slides along its leg;
  *          the right-angle vertex goes where it is pulled, the legs keep their directions and the hypotenuse its line;
  *  iso   — the apex slides along the axis, the base stays; a base vertex goes where pulled, the other mirrors it across the axis;
  *  equi  — the dragged vertex goes where pulled, the next one stays, the third completes the equilateral triangle.
@@ -172,13 +172,16 @@ export function dragTriangle(kind: TriKind, v: Point[], i: number, m: Point): Po
       }
       return [hit(A), c, hit(B)]
     }
+    // an acute vertex goes where pulled, the other acute one stays, the legs keep their directions:
+    // the right-angle vertex slides along the leg from the fixed vertex
     const fixed = i === 0 ? B : A, moving = i === 0 ? A : B
-    const u = unitOf(sub(moving, fixed))
-    const len0 = Math.hypot(moving.x - fixed.x, moving.y - fixed.y)
-    const t = Math.max(MIN * 2, dot(sub(m, fixed), u))
-    const k = t / len0
-    const moved = along(fixed, u, t)
-    const c = new Point(fixed.x + (C.x - fixed.x) * k, fixed.y + (C.y - fixed.y) * k)
+    const u = unitOf(sub(C, fixed)) // the leg from the fixed vertex
+    const w = unitOf(sub(moving, C)) // the other leg, towards the dragged vertex
+    let len = Math.max(MIN, dot(sub(m, fixed), u)) // fixed → right-angle vertex
+    let leg = Math.max(MIN, dot(sub(m, fixed), w)) // right-angle vertex → dragged one
+    if (!isFinite(len) || !isFinite(leg)) { len = MIN; leg = MIN }
+    const c = along(fixed, u, len)
+    const moved = along(c, w, leg)
     return i === 0 ? [moved, c, B] : [A, c, moved]
   }
   if (kind === 'iso') {
