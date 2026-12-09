@@ -2069,11 +2069,11 @@ function ObjectProps({ obj, set, pick }: { obj: Obj; set: (patch: Record<string,
             <Tool key={a} on={(obj as Textbox).textAlign === a} title={{ left: 'По левому краю', center: 'По центру', right: 'По правому краю' }[a]}
               onClick={() => set({ textAlign: a })}>{{ left: '⇤', center: '↔', right: '⇥' }[a]}</Tool>
           ))}
-          <label style={propLabel}>Подложка
+          <label style={propLabel}>Фон
             <input type="checkbox" checked={!!(obj as Textbox).backgroundColor}
               onChange={e => set({ backgroundColor: e.target.checked ? '#fef9c3' : '' })} />
             {!!(obj as Textbox).backgroundColor && (
-              <ColorField value={toHex((obj as Textbox).backgroundColor, '#fef9c3')} onChange={c => set({ backgroundColor: c })} title="Цвет подложки" pick={pick} />
+              <ColorField value={toHex((obj as Textbox).backgroundColor, '#fef9c3')} onChange={c => set({ backgroundColor: c })} title="Цвет фона" pick={pick} />
             )}
           </label>
         </>

@@ -89,9 +89,9 @@ export function sceneMediaNames(objects: SceneObject[]): string[] {
 
 const layerId = () => 'L' + Math.random().toString(36).slice(2, 10)
 
-/** Layers of a new slide */
+/** Layers of a new slide: one plain layer; more are added as needed */
 export function defaultLayers(): SlideLayer[] {
-  return [{ id: layerId(), name: 'Подложка', locked: true }, { id: layerId(), name: 'Слой 1' }]
+  return [{ id: layerId(), name: 'Слой 1' }]
 }
 
 /**
