@@ -888,7 +888,7 @@ export function SlideEditor(props: Props) {
   function ungroupSelection() {
     const fc = fcRef.current!
     const g = fc.getActiveObject()
-    if (!(g instanceof Group) || g instanceof ActiveSelection || (g as Obj).rich) return // a text stays whole
+    if (!(g instanceof Group) || g instanceof ActiveSelection || (g as Obj).rich || (g as Obj).table) return // a text or a table stays whole
     batch(() => {
       const index = fc.getObjects().indexOf(g)
       fc.discardActiveObject()
@@ -2052,7 +2052,7 @@ export function SlideEditor(props: Props) {
               {isCropped(one) && <Tool onClick={() => resetCrop(one)} title="Вернуть картинку целиком">⤢ Целиком</Tool>}
             </>
           )}
-          {!busy && one instanceof Group && !(one as Obj).rich && (
+          {!busy && one instanceof Group && !(one as Obj).rich && !(one as Obj).table && (
             <Tool onClick={ungroupSelection} title="Разгруппировать (Ctrl+Shift+G)">⊞ Разгруппировать</Tool>
           )}
           {!busy && one && (
