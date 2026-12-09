@@ -17,7 +17,7 @@ import {
   DEFAULT_MARK_STYLE, MARKS, MORPHEME_MARKS, SENTENCE_MARKS, SHAPES, buildMark, buildShape, markHeight,
   type MarkKind, type MarkStyle, type ShapeKind,
 } from './marks'
-import { ColorField, ToolMenu, screenPipette, type PickColor } from './controls'
+import { ColorField, ToolMenu, type PickColor } from './controls'
 import { applyCrop, cropFrame, isCropped, uncrop } from './crop'
 import { loadInto } from './render'
 import { mapObjects, normalizeLayers, type SlideLayer } from './model'
@@ -1011,10 +1011,8 @@ export function SlideEditor(props: Props) {
 
   // ---------- pipette ----------
 
-  /** Screen pipette where the browser has one, otherwise a click on the slide */
+  /** Our own pipette on the slide: left click takes the color, right click or Esc cancels */
   const pick: PickColor = async () => {
-    const c = await screenPipette()
-    if (c !== undefined) return c
     setDrawingMode(null)
     return new Promise(resolve => {
       pipetteDone.current?.(null)
@@ -1069,14 +1067,31 @@ export function SlideEditor(props: Props) {
       fc.requestRenderAll()
     }
 
-    const pickPixel = (e: TPointerEventInfo) => {
+    const colorAt = (e: TPointerEventInfo) => {
       const r = fc.getRetinaScaling()
       const px = fc.getContext().getImageData(Math.round(e.viewportPoint.x * r), Math.round(e.viewportPoint.y * r), 1, 1).data
-      const hex = '#' + [px[0], px[1], px[2]].map(n => n.toString(16).padStart(2, '0')).join('')
-      pipetteDone.current?.(hex)
+      return '#' + [px[0], px[1], px[2]].map(n => n.toString(16).padStart(2, '0')).join('')
+    }
+    const pickPixel = (e: TPointerEventInfo) => {
+      if ((e.e as MouseEvent).button) return // only the left button takes a color
+      pipetteDone.current?.(colorAt(e))
       pipetteDone.current = null
       setTool(null)
     }
+    // pipette: a swatch of the color under the pointer; right click anywhere cancels
+    const swatch = tool === 'pipette' ? document.createElement('div') : null
+    if (swatch) {
+      swatch.dataset.testid = 'pipette-swatch'
+      Object.assign(swatch.style, { position: 'fixed', width: '28px', height: '28px', borderRadius: '50%', border: '2px solid #fff', boxShadow: '0 0 0 1px #6b7280', pointerEvents: 'none', zIndex: '100', display: 'none' })
+      document.body.appendChild(swatch)
+    }
+    const cancelPipette = (e: MouseEvent) => {
+      e.preventDefault()
+      pipetteDone.current?.(null)
+      pipetteDone.current = null
+      setTool(null)
+    }
+    if (swatch) window.addEventListener('contextmenu', cancelPipette, true)
 
     const finishPolygon = () => {
       showPreview(null)
@@ -1153,6 +1168,11 @@ export function SlideEditor(props: Props) {
       start = p
     }
     const move = (e: TPointerEventInfo) => {
+      if (swatch) {
+        const me = e.e as MouseEvent
+        Object.assign(swatch.style, { display: 'block', left: `${me.clientX + 14}px`, top: `${me.clientY + 14}px`, background: colorAt(e) })
+        return
+      }
       if (tool === 'eraser') { if (erasing) eraseAt(e); return }
       if (isFigureTool(tool)) { showPreview(figureMark(e.scenePoint)); return }
       if (tool === 'iso3' && points.length) {
@@ -1209,6 +1229,8 @@ export function SlideEditor(props: Props) {
       fc.skipTargetFind = false
       fc.defaultCursor = 'default'
       if (tool === 'pipette') { pipetteDone.current?.(null); pipetteDone.current = null }
+      swatch?.remove()
+      window.removeEventListener('contextmenu', cancelPipette, true)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tool])
@@ -1668,7 +1690,7 @@ export function SlideEditor(props: Props) {
             {tool === 'polygon' && <span style={{ fontSize: 12, color: '#1e40af' }}>Кликайте вершины; закончить — двойной клик, Enter или клик в первую точку; Esc — отмена</span>}
             </span>
           )}
-          {tool === 'pipette' && <span style={{ fontSize: 12, color: '#92400e' }}>💧 Кликните на слайде, чтобы взять цвет (Esc — отмена)</span>}
+          {tool === 'pipette' && <span style={{ fontSize: 12, color: '#92400e' }}>💧 Левой кнопкой по слайду — взять цвет; правой кнопкой или Esc — отмена</span>}
 
           {!drawing && !tool && (<>
           {!busy && !active.length && (

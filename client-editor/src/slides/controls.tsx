@@ -1,24 +1,8 @@
 // Small editor controls: color field with a pipette, drop-down tool menu.
 import { useEffect, useRef, useState } from 'react'
 
-/**
- * Picks a color: the browser's screen-wide pipette where there is one (Chrome, Edge),
- * otherwise a click on the slide. Resolves to #rrggbb, or null if cancelled.
- */
+/** Picks a color with the slide pipette. Resolves to #rrggbb, or null if cancelled */
 export type PickColor = () => Promise<string | null>
-
-interface EyeDropperCtor { new (): { open: () => Promise<{ sRGBHex: string }> } }
-
-/** The browser's own pipette (whole screen), if available */
-export async function screenPipette(): Promise<string | null | undefined> {
-  const ED = (window as unknown as { EyeDropper?: EyeDropperCtor }).EyeDropper
-  if (!ED) return undefined
-  try {
-    return (await new ED().open()).sRGBHex
-  } catch {
-    return null // Esc
-  }
-}
 
 export function ColorField({ value, onChange, title, pick }: {
   value: string; onChange: (c: string) => void; title: string; pick: PickColor
@@ -26,7 +10,7 @@ export function ColorField({ value, onChange, title, pick }: {
   return (
     <span style={{ display: 'inline-flex', alignItems: 'center', gap: 2 }}>
       <input type="color" value={value} onChange={e => onChange(e.target.value)} title={title} />
-      <button title="Пипетка: взять цвет с экрана" aria-label={`Пипетка: ${title}`} data-testid="pipette"
+      <button title="Пипетка: взять цвет со слайда (левой кнопкой; правой — отмена)" aria-label={`Пипетка: ${title}`} data-testid="pipette"
         onClick={async () => { const c = await pick(); if (c) onChange(c) }}
         style={{ border: '1px solid #d1d5db', background: '#fff', borderRadius: 4, padding: '1px 4px', fontSize: 12, cursor: 'pointer' }}>
         💧
