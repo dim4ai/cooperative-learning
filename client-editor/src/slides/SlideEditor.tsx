@@ -1742,10 +1742,11 @@ export function SlideEditor(props: Props) {
 
         {/* Tools: the subject row */}
         <div style={{ ...toolbar, background: '#f3f4f6' }} data-testid="subject-tools">
-          <select value={toolsetChoice} onChange={e => { const v = e.target.value as ToolsetChoice; setToolsetChoice(v); saveToolsetChoice(v) }}
-            title="Набор инструментов: по предмету урока (поле «Предмет» в описании) или свой" data-testid="toolset" style={{ ...numInput, width: 'auto' }}>
-            <option value="auto">{subject.trim() ? `По предмету: ${TOOLSETS[toolsetFor(subject)]}` : 'По предмету урока: все'}</option>
+          <select value={toolset} onChange={e => { const v = e.target.value as ToolsetChoice; setToolsetChoice(v); saveToolsetChoice(v) }}
+            title={toolsetChoice === 'auto' ? 'Инструменты по предмету урока (поле «Предмет»); можно выбрать другой набор' : 'Набор выбран вручную'}
+            data-testid="toolset" style={{ ...numInput, width: 150 }}>
             {(Object.keys(TOOLSETS) as Toolset[]).map(k => <option key={k} value={k}>{TOOLSETS[k]}</option>)}
+            {toolsetChoice !== 'auto' && <option value="auto">↺ По предмету урока</option>}
           </select>
           {(toolset === 'math' || toolset === 'science' || toolset === 'all') && (
             <Tool onClick={() => setFormula({ obj: null, spec: { tex: '', color: '#1a1a1a' } })} title="Формула: дроби, корни, степени">∑&nbsp;Формула</Tool>

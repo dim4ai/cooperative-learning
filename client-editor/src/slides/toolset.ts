@@ -6,9 +6,9 @@ export type ToolsetChoice = 'auto' | Toolset
 
 export const TOOLSETS: Record<Toolset, string> = {
   math: 'Математика',
-  russian: 'Русский язык и литература',
+  russian: 'Русский, литература',
   science: 'Физика, химия',
-  all: 'Все инструменты',
+  all: 'Все',
 }
 
 /** The lesson's subject (the «Предмет» field), for the editor's tool set */
