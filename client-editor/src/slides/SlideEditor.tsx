@@ -1483,8 +1483,9 @@ export function SlideEditor(props: Props) {
           window.removeEventListener('pointerup', up)
           setSweep(null)
           const i = a.r * t.cols + a.c
-          if (a.r === b.r && a.c === b.c) { if (mergeOf(t, i)) rebuildTable(o, unmergeCell(t, i)) } // a click: split a merged cell
+          if (a.r === b.r && a.c === b.c) { if (!mergeOf(t, i)) return; rebuildTable(o, unmergeCell(t, i)) } // a click: split a merged cell
           else rebuildTable(o, mergeCells(t, a, b))
+          setMergeMode(false) // one merge (or split) per press of the button
         }
         window.addEventListener('pointermove', move)
         window.addEventListener('pointerup', up)
@@ -1889,9 +1890,9 @@ export function SlideEditor(props: Props) {
                   <input type="number" min={1} max={12} value={t.strokeWidth} style={numInput}
                     onChange={e => patch({ strokeWidth: Math.max(1, Math.min(12, Number(e.target.value) || 1)) })} />
                 </label>
-                <Tool on={mergeMode} onClick={() => setMergeMode(m => !m)} title="Проведите мышью по клеткам — станут одной; клик по объединённой — разъединить; Esc — выйти">⊞ Объединить клетки</Tool>
+                <Tool on={mergeMode} onClick={() => setMergeMode(m => !m)} title="Проведите мышью по клеткам — станут одной; клик по объединённой — разъединить. Одно действие на нажатие; Esc — отмена">⊞ Объединить клетки</Tool>
                 <span style={{ fontSize: 12, color: mergeMode ? '#1e40af' : '#6b7280' }}>
-                  {mergeMode ? 'Проведите по клеткам — объединятся; клик по объединённой — разъединить; Esc — выйти' : 'Текст — двойной клик по клетке; ширину столбцов и высоту строк — тянуть за линии'}
+                  {mergeMode ? 'Проведите по клеткам — объединятся; клик по объединённой — разъединить; Esc — отмена' : 'Текст — двойной клик по клетке; ширину столбцов и высоту строк — тянуть за линии'}
                 </span>
               </>
             )
