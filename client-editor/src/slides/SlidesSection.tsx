@@ -45,8 +45,11 @@ export function SlidesSection({ slides, media, onAddMedia, onChange, onError, sh
     if (select && fresh.length) setCurrentId(fresh[0].id)
   }
 
+  /** A new slide after the current one, on the same paper: background, ruling and its color */
   function addSlide() {
-    insertAfter(current?.id ?? null, [emptyScene()])
+    const fresh = emptyScene()
+    if (current) Object.assign(fresh, { background: current.background, paper: current.paper, paperColor: current.paperColor })
+    insertAfter(current?.id ?? null, [fresh])
   }
 
   function duplicateSlide(s: Scene) {
