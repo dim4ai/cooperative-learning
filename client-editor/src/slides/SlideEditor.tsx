@@ -1078,11 +1078,52 @@ export function SlideEditor(props: Props) {
       pipetteDone.current = null
       setTool(null)
     }
-    // pipette: a swatch of the color under the pointer; right click anywhere cancels
-    const swatch = tool === 'pipette' ? document.createElement('div') : null
+    // pipette: a loupe of LOUPE×LOUPE enlarged pixels around the pointer (the middle one is taken); right click anywhere cancels
+    const LOUPE = 9, CELL = 12
+    const swatch = tool === 'pipette' ? document.createElement('canvas') : null
+    const showLoupe = (e: TPointerEventInfo) => {
+      if (!swatch) return
+      const r = fc.getRetinaScaling()
+      const cx = Math.round(e.viewportPoint.x * r), cy = Math.round(e.viewportPoint.y * r), half = (LOUPE - 1) / 2
+      const src = fc.getContext()
+      const w = src.canvas.width, h = src.canvas.height
+      const ctx = swatch.getContext('2d')!
+      ctx.fillStyle = '#e5e7eb'
+      ctx.fillRect(0, 0, swatch.width, swatch.height)
+      const x0 = Math.max(0, cx - half), y0 = Math.max(0, cy - half)
+      const x1 = Math.min(w, cx + half + 1), y1 = Math.min(h, cy + half + 1)
+      if (x1 > x0 && y1 > y0) {
+        const px = src.getImageData(x0, y0, x1 - x0, y1 - y0).data
+        for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) {
+          const k = ((y - y0) * (x1 - x0) + (x - x0)) * 4
+          ctx.fillStyle = `rgb(${px[k]},${px[k + 1]},${px[k + 2]})`
+          ctx.fillRect((x - cx + half) * CELL, (y - cy + half) * CELL, CELL, CELL)
+        }
+      }
+      ctx.strokeStyle = 'rgba(0,0,0,.12)'
+      ctx.lineWidth = 1
+      for (let i = 1; i < LOUPE; i++) {
+        ctx.beginPath(); ctx.moveTo(i * CELL + 0.5, 0); ctx.lineTo(i * CELL + 0.5, LOUPE * CELL); ctx.stroke()
+        ctx.beginPath(); ctx.moveTo(0, i * CELL + 0.5); ctx.lineTo(LOUPE * CELL, i * CELL + 0.5); ctx.stroke()
+      }
+      ctx.lineWidth = 2
+      ctx.strokeStyle = '#fff'; ctx.strokeRect(half * CELL + 1, half * CELL + 1, CELL - 2, CELL - 2)
+      ctx.strokeStyle = '#111'; ctx.strokeRect(half * CELL - 1, half * CELL - 1, CELL + 2, CELL + 2)
+      const hex = colorAt(e)
+      ctx.fillStyle = '#fff'; ctx.fillRect(0, LOUPE * CELL, swatch.width, 18)
+      ctx.fillStyle = hex; ctx.fillRect(3, LOUPE * CELL + 3, 12, 12)
+      ctx.fillStyle = '#111'; ctx.font = '12px monospace'; ctx.textBaseline = 'middle'; ctx.fillText(hex, 20, LOUPE * CELL + 10)
+      const me = e.e as MouseEvent
+      // beside the pointer, but inside the window
+      const left = me.clientX + 18 + swatch.width > window.innerWidth ? me.clientX - 18 - swatch.width : me.clientX + 18
+      const top = me.clientY + 18 + swatch.height > window.innerHeight ? me.clientY - 18 - swatch.height : me.clientY + 18
+      Object.assign(swatch.style, { display: 'block', left: `${left}px`, top: `${top}px` })
+    }
     if (swatch) {
       swatch.dataset.testid = 'pipette-swatch'
-      Object.assign(swatch.style, { position: 'fixed', width: '28px', height: '28px', borderRadius: '50%', border: '2px solid #fff', boxShadow: '0 0 0 1px #6b7280', pointerEvents: 'none', zIndex: '100', display: 'none' })
+      swatch.width = LOUPE * CELL
+      swatch.height = LOUPE * CELL + 18
+      Object.assign(swatch.style, { position: 'fixed', border: '1px solid #6b7280', boxShadow: '0 2px 8px rgba(0,0,0,.25)', pointerEvents: 'none', zIndex: '100', display: 'none', imageRendering: 'pixelated' })
       document.body.appendChild(swatch)
     }
     const cancelPipette = (e: MouseEvent) => {
@@ -1168,11 +1209,7 @@ export function SlideEditor(props: Props) {
       start = p
     }
     const move = (e: TPointerEventInfo) => {
-      if (swatch) {
-        const me = e.e as MouseEvent
-        Object.assign(swatch.style, { display: 'block', left: `${me.clientX + 14}px`, top: `${me.clientY + 14}px`, background: colorAt(e) })
-        return
-      }
+      if (swatch) { showLoupe(e); return }
       if (tool === 'eraser') { if (erasing) eraseAt(e); return }
       if (isFigureTool(tool)) { showPreview(figureMark(e.scenePoint)); return }
       if (tool === 'iso3' && points.length) {
