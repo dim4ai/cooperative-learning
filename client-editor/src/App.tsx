@@ -55,6 +55,14 @@ export default function App() {
     })
   }, [])
 
+  // Leaving the page with unsaved changes: the browser asks first (the draft also stays in this browser)
+  useEffect(() => {
+    if (!dirty) return
+    const ask = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnValue = '' }
+    window.addEventListener('beforeunload', ask)
+    return () => window.removeEventListener('beforeunload', ask)
+  }, [dirty])
+
   // Autosave draft (debounced)
   const draftTimer = useRef<number | undefined>(undefined)
   useEffect(() => {
@@ -91,6 +99,12 @@ export default function App() {
   }
 
   function deleteBlock(id: string) {
+    const b = blocks.find(x => x.id === id)
+    if (!b) return
+    const slides = b.slides ?? []
+    const filled = slides.some(s => s.objects.length) || !!(b as { task?: string }).task?.trim()
+    const what = slides.length ? ` со всеми слайдами (${slides.length})` : ''
+    if (filled && !confirm(`Удалить этап «${b.title || BLOCK_LABELS[b.type]}»${what}? Вернуть его будет нельзя.`)) return
     setBlocks(prev => prev.filter(b => b.id !== id))
     if (selectedId === id) setSelectedId(null)
     setDirty(true)
@@ -216,7 +230,6 @@ export default function App() {
 
   return (
     <div style={{ display: 'flex', height: '100vh', overflow: 'hidden' }}>
-      <HomeLink />
 
       {/* Left: block chain */}
       <div style={{
@@ -308,6 +321,7 @@ export default function App() {
             style={{ ...btnStyle('transparent', '#888'), marginTop: 6, flex: 'none' }}>
             ✉ Написать нам
           </button>
+          <HomeLink />
         </div>
       </div>
 
