@@ -11,7 +11,7 @@ import { ImportDialog } from './ImportDialog'
 import { SubjectContext } from './slides/toolset'
 import { copyBlocks } from './importBlocks'
 import { loadDraft, saveDraft } from './draft'
-import { HomeLink } from './HomeLink'
+import { HomeLink, leavingOnPurpose } from './HomeLink'
 function emptyBlock(type: BlockType): LessonBlock {
   const base = { id: nanoid(), type, duration: 10, title: BLOCK_LABELS[type], teacherNote: '', attachments: [] }
   if (type === 'group') return { ...base, type: 'group' }
@@ -58,7 +58,7 @@ export default function App() {
   // Leaving the page with unsaved changes: the browser asks first (the draft also stays in this browser)
   useEffect(() => {
     if (!dirty) return
-    const ask = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnValue = '' }
+    const ask = (e: BeforeUnloadEvent) => { if (leavingOnPurpose) return; e.preventDefault(); e.returnValue = '' }
     window.addEventListener('beforeunload', ask)
     return () => window.removeEventListener('beforeunload', ask)
   }, [dirty])
@@ -192,12 +192,13 @@ export default function App() {
     else flash(fresh.length === 1 ? `Вставлен этап «${fresh[0].title}»` : `Вставлено этапов: ${fresh.length}`)
   }
 
-  async function saveLesson(saveAs = false) {
+  /** true if the lesson got saved */
+  async function saveLesson(saveAs = false): Promise<boolean> {
     try {
       const lesson: LessonFile = { version: 1, meta, blocks }
       const blob = await packLesson(lesson, media)
       const res = await saveLessonFile(blob, handle, fileName ?? suggestedFileName(meta.title), saveAs)
-      if (!res) return
+      if (!res) return false
       // Drop media no longer referenced by any block
       const used = usedMediaNames(blocks)
       setMedia(prev => Object.fromEntries(Object.entries(prev).filter(([k]) => used.has(k))))
@@ -205,8 +206,10 @@ export default function App() {
       setFileName(res.name)
       setDirty(false)
       flash(res.handle ? `Сохранено в «${res.name}»` : `Файл «${res.name}» скачан`)
+      return true
     } catch (e) {
       flash(`Не удалось сохранить: ${(e as Error).message}`, true)
+      return false
     }
   }
 
@@ -321,7 +324,7 @@ export default function App() {
             style={{ ...btnStyle('transparent', '#888'), marginTop: 6, flex: 'none' }}>
             ✉ Написать нам
           </button>
-          <HomeLink />
+          <HomeLink dirty={dirty} save={() => saveLesson()} />
         </div>
       </div>
 
