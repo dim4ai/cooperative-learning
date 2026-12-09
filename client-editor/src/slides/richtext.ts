@@ -26,7 +26,7 @@ export const indentOf = (size: number) => size * 1.5
 export const paraGap = (size: number) => size * 0.25
 
 interface Run { text: string; bold?: boolean; italic?: boolean; underline?: boolean; size?: number; color?: string }
-export interface Para { runs: Run[]; list?: 'ul' | 'ol'; level: number; align: 'left' | 'center' | 'right'; /** the list's CSS list-style-type, if chosen */ mark?: string }
+export interface Para { runs: Run[]; list?: 'ul' | 'ol'; level: number; align: 'left' | 'center' | 'right' | 'justify'; /** the list's CSS list-style-type, if chosen */ mark?: string }
 
 type Style = Omit<Run, 'text'>
 
@@ -56,7 +56,7 @@ export function parseRich(html: string): Para[] {
   }
   const alignOf = (el: HTMLElement, fallback: Para['align']): Para['align'] => {
     const a = el.style.textAlign || el.getAttribute('align') || ''
-    return a === 'center' || a === 'right' ? a : a === 'left' ? 'left' : fallback
+    return a === 'center' || a === 'right' || a === 'justify' ? a : a === 'left' ? 'left' : fallback
   }
 
   const inline = (n: Node, s: Style, ctx: Omit<Para, 'runs'>) => {
@@ -182,7 +182,7 @@ export function buildRich(spec: RichSpec): Group {
     }
     const body = new Textbox(text || ' ', {
       left, top: y, width: Math.max(20, W - left), originX: 'left', originY: 'top',
-      fontSize: spec.size, fontFamily: RICH_FONT, fill: spec.color, textAlign: p.list ? 'left' : p.align, lineHeight: RICH_LINE, styles,
+      fontSize: spec.size, fontFamily: RICH_FONT, fill: spec.color, textAlign: p.align === 'justify' ? 'justify' : p.list ? 'left' : p.align, lineHeight: RICH_LINE, styles,
     })
     if (!text.trim() && first?.size) body.set({ fontSize: first.size })
     parts.push(body)

@@ -94,7 +94,7 @@ export function ColorField({ value, onChange, title, pick }: {
       </button>
       {open && (
         <div role="dialog" aria-label={title} data-testid="palette" onContextMenu={e => e.preventDefault()} style={{
-          position: 'absolute', top: '100%', left: 0, zIndex: 30, marginTop: 4, padding: 8, width: 10 * 22 + 8,
+          position: 'absolute', top: '100%', left: 0, zIndex: 100, marginTop: 4, padding: 8, width: 10 * 22 + 8,
           background: '#fff', border: '1px solid #d1d5db', borderRadius: 6, boxShadow: '0 6px 20px rgba(0,0,0,.15)',
         }}>
           {recent.length > 0 && (
@@ -188,7 +188,7 @@ export function ToolMenu({ label, title, on, sections, testId }: {
       }}>{label} ▾</button>
       {open && (
         <div role="menu" style={{
-          position: 'absolute', top: '100%', left: 0, zIndex: 20, marginTop: 4, minWidth: 220, padding: 4,
+          position: 'absolute', top: '100%', left: 0, zIndex: 100, marginTop: 4, minWidth: 220, padding: 4,
           background: '#fff', border: '1px solid #d1d5db', borderRadius: 6, boxShadow: '0 6px 20px rgba(0,0,0,.12)',
         }}>
           {sections.map((s, i) => (

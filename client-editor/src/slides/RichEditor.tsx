@@ -172,6 +172,7 @@ export function RichEditor({ html, size, color, width, bg, bgAlpha, left, top, s
         <B title="По левому краю" on={() => cmd('justifyLeft')}>⇤≡</B>
         <B title="По центру" on={() => cmd('justifyCenter')}>≡</B>
         <B title="По правому краю" on={() => cmd('justifyRight')}>≡⇥</B>
+        <B title="По всей ширине" on={() => cmd('justifyFull')}>⇤≡⇥</B>
         <span style={{ width: 1, alignSelf: 'stretch', background: '#d1d5db', margin: '0 2px' }} />
         <label style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 12, color: '#6b7280' }}>Фон
           <input type="checkbox" checked={!!look.bg} data-testid="rich-edit-bg" onChange={e => setLook({ ...look, bg: e.target.checked ? '#fef9c3' : undefined })} />
@@ -192,6 +193,7 @@ export function RichEditor({ html, size, color, width, bg, bgAlpha, left, top, s
       <style>{`
         .rich-edit ul, .rich-edit ol { margin: 0; padding-left: ${ind}px }
         .rich-edit div, .rich-edit p, .rich-edit li { margin: 0 0 ${gap}px }
+        .rich-edit [style*="justify"] { text-align-last: left }
         .rich-edit ul ul, .rich-edit ol ul { list-style-type: circle }
         .rich-edit ul ul ul, .rich-edit ol ul ul { list-style-type: square }
         .rich-edit ol ol { list-style-type: lower-alpha }
@@ -228,7 +230,7 @@ function ListMenu({ label, title, testId, items, onPick }: {
         <span dangerouslySetInnerHTML={{ __html: label }} /> ▾
       </button>
       {open && (
-        <div role="menu" style={{ position: 'absolute', top: '100%', left: 0, marginTop: 4, zIndex: 2, minWidth: 140, padding: 4, background: '#fff', border: '1px solid #d1d5db', borderRadius: 6, boxShadow: '0 6px 20px rgba(0,0,0,.12)' }}>
+        <div role="menu" style={{ position: 'absolute', top: '100%', left: 0, marginTop: 4, zIndex: 100, minWidth: 140, padding: 4, background: '#fff', border: '1px solid #d1d5db', borderRadius: 6, boxShadow: '0 6px 20px rgba(0,0,0,.12)' }}>
           {items.map(it => (
             <button key={it.css} type="button" role="menuitem" data-testid={`${testId}-${it.css.replace(/[^a-z]/g, '') || it.label}`}
               onMouseDown={e => e.preventDefault()} onClick={() => pick(it.css)} style={item}
