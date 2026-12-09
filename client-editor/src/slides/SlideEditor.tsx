@@ -1899,8 +1899,15 @@ export function SlideEditor(props: Props) {
             <Tool onClick={ungroupSelection} title="Разгруппировать (Ctrl+Shift+G)">⊞ Разгруппировать</Tool>
           )}
           {!busy && one && (
-            <>
-              <span style={{ width: 1, alignSelf: 'stretch', background: '#d1d5db', margin: '0 4px' }} />
+            // the common actions keep their place at the right edge, as one block
+            <span style={{ marginLeft: 'auto', display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+              {!one.table && (
+                <label style={propLabel} title="Прозрачность в процентах: 0 — сплошной, 90 — почти не виден">Прозрачность
+                  <input type="number" min={0} max={90} step={5} value={100 - Math.round(one.opacity * 100)} data-testid="transparency"
+                    onChange={e => { const v = Math.max(0, Math.min(90, Math.round(Number(e.target.value) || 0))); setProp(one, { opacity: (100 - v) / 100 }) }}
+                    style={{ ...numInput, width: 48 }} />
+                </label>
+              )}
               <ToolMenu label="⊞ Выровнять" title={"Выровнять на слайде: по краю или по центру"} testId="menu-align" sections={[
                 { items: ALIGN.filter(a => !a.many).map(a => ({ key: a.key, icon: a.icon, label: a.label, onClick: () => align(a.key) })) },
                 ...(false ? [{ items: ALIGN.filter(a => a.many).map(a => ({ key: a.key, icon: a.icon, label: a.label, title: 'Крайние остаются на месте, остальные — с равными промежутками', onClick: () => align(a.key) })) }] : []),
@@ -1909,7 +1916,7 @@ export function SlideEditor(props: Props) {
               <Tool onClick={invertSelection} title="Инвертировать выбор: невыбранные станут выбранными">⇄</Tool>
               <Tool onClick={duplicate} title="Дублировать (Ctrl+D)">⧉</Tool>
               <Tool onClick={() => removeObjects([one])} title="Удалить (Delete)">✕</Tool>
-            </>
+            </span>
           )}
           </>)}
         </div>
@@ -2102,12 +2109,6 @@ function ObjectProps({ obj, set, pick }: { obj: Obj; set: (patch: Record<string,
           </label>
         </>
       )}
-      {!obj.table && <label style={propLabel} title="Прозрачность: 0% — сплошной, 90% — почти не виден">Прозрачность
-        <input type="range" min={0} max={90} value={100 - Math.round(obj.opacity * 100)} onChange={e => set({ opacity: (100 - Number(e.target.value)) / 100 })} style={{ width: 80 }} />
-        <input type="number" min={0} max={90} step={5} value={100 - Math.round(obj.opacity * 100)} data-testid="transparency"
-          onChange={e => { const v = Math.max(0, Math.min(90, Math.round(Number(e.target.value) || 0))); set({ opacity: (100 - v) / 100 }) }}
-          style={{ ...numInput, width: 48 }} />%
-      </label>}
     </>
   )
 }
