@@ -1428,7 +1428,7 @@ export class Board {
   }
   get canUngroup() {
     const a = this.canvas.getActiveObject()
-    return a instanceof Group && !(a instanceof ActiveSelection)
+    return a instanceof Group && !(a instanceof ActiveSelection) && !whole(a)
   }
 
   group() {
@@ -1453,7 +1453,7 @@ export class Board {
   ungroup() {
     const c = this.canvas
     const g = c.getActiveObject()
-    if (!(g instanceof Group) || g instanceof ActiveSelection || this.theirs(g)) return
+    if (!(g instanceof Group) || g instanceof ActiveSelection || this.theirs(g) || whole(g)) return
     c.discardActiveObject()
     let objs: FabricObject[] = []
     this.tx(() => {
@@ -2015,6 +2015,12 @@ function clampZoom(z: number) {
 /** The part of the sheet that is a slide's own */
 function slideSheet({ paper, color, unit, bg }: Sheet): Partial<Sheet> {
   return { paper, color, unit, bg }
+}
+
+/** A table or a formatted text of the lesson editor: one thing, not to be taken apart into lines and words */
+function whole(g: FabricObject) {
+  const ed = (g as { ed?: Record<string, unknown> }).ed
+  return !!(ed?.table || ed?.rich)
 }
 
 function validLayers(list: unknown): Layer[] {
