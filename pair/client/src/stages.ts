@@ -119,12 +119,8 @@ export function lessonBar(o: {
   }
 
   const listBtn = btn('', 'Этапы урока', () => {}, 'stage-now')
-  const prev = btn(icons.prev, 'Предыдущий слайд · PageUp', () => step(-1), 'turn')
-  const count = document.createElement('span')
-  count.className = 'slide-count'
-  const next = btn(icons.next, 'Следующий слайд · PageDown', () => step(1), 'turn')
   const notesBtn = btn(icons.notes, 'Подсказки: заметки к этапу, видите только вы', () => setNotes({ on: !notes.on }))
-  el.append(listBtn, prev, count, next, ...(teacher ? [notesBtn] : []))
+  el.append(listBtn, ...(teacher ? [notesBtn] : []))
 
   const refreshList = o.popover(listBtn, (pop) => {
     pop.classList.add('stages-pop')
@@ -266,10 +262,7 @@ export function lessonBar(o: {
       const name = `${s.stage + 1}. ${stage.title}`
       listBtn.innerHTML = '<span></span><i>▾</i>'
       listBtn.querySelector('span')!.textContent = name
-      listBtn.title = `${name} — этапы урока`
-      count.textContent = `${s.at + 1} / ${s.all.length}`
-      prev.disabled = s.at <= 0
-      next.disabled = s.at >= s.all.length - 1
+      listBtn.title = `${name} — этапы урока (PageUp и PageDown — соседний слайд)`
       if (teacher) {
         title.textContent = name
         const note = String(blocksOf(s.L.id).blocks[s.stage]?.teacherNote ?? '').trim()

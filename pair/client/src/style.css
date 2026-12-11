@@ -1848,21 +1848,8 @@ button.primary:hover {
   color: var(--muted);
 }
 
-.lesson-bar .slide-count {
-  min-width: 52px;
-  text-align: center;
-  font-size: 14px;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-
 #topbar .lesson-bar button:hover {
   background: #fff;
-}
-
-#topbar .lesson-bar button:disabled {
-  opacity: 0.3;
-  cursor: default;
 }
 
 @media (max-width: 1500px) {
