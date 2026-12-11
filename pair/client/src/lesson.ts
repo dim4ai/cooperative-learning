@@ -171,7 +171,7 @@ export async function readLesson(file: Blob, page: { w: number; h: number }): Pr
         const own = slide.sheet && typeof slide.sheet === 'object' ? (slide.sheet as Partial<Sheet>) : null // saved here
         const bg = hex(slide.background)
         const sheet = own ?? { paper: (slide.paper as Sheet['paper']) || 'none', color: hex(slide.paperColor) || '#93c5fd', unit: k, bg: bg === '#ffffff' ? '' : bg }
-        placeJson(placed, k, 0, 0)
+        placeJson(placed, k, 0, 0, true)
         stage.slides.push({ id, sheet })
       } else {
         const spot = Array.isArray(slide.page) && slide.page.length === 2 && slide.page.every(Number.isInteger) ? (slide.page as number[]) : null
@@ -255,6 +255,7 @@ export async function writeLesson(a: {
   const out = async (o: Json, top: boolean): Promise<Json | null> => {
     const r: Json = {}
     for (const [k, v] of Object.entries(o)) if (!['id', 'locked', 'layer', 'src', 'slide', 'drag', 'ed'].includes(k)) r[k] = v
+    if (top) delete r.visible // off only because another slide is shown now
     if (o.ed && typeof o.ed === 'object') Object.assign(r, o.ed)
     if (o.drag) r.studentDraggable = true
     if (o.secret === 'hidden') r.studentHidden = true
@@ -314,7 +315,7 @@ export async function writeLesson(a: {
       attachments,
       slides: stage.slides.map((p) => {
         const objs = bySlide.get(p.id)!
-        placeJson(objs, 1 / L.scale, 0, 0)
+        placeJson(objs, 1 / L.scale, 0, 0, true)
         const { paper, color, bg } = p.sheet
         const ruled = paper && paper !== 'none' && paper !== 'dots'
         return {

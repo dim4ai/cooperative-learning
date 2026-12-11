@@ -1698,6 +1698,17 @@ export class Board {
     if (send) this.onOp({ op: 'sheet', sheet: this.sheet })
   }
 
+  private received: Promise<void> = Promise.resolve()
+  /**
+   * What the other side did, one by one in the order it was done: a picture takes a while to load, and
+   * what came after it must not get under it, nor a deletion come before what it deletes.
+   */
+  receive(op: Op) {
+    this.received = this.received
+      .then(() => Promise.race([this.apply(op), new Promise<void>((r) => setTimeout(r, 5000))]))
+      .catch((e) => console.error(e))
+  }
+
   async apply(op: Op): Promise<void> {
     const c = this.canvas
     if (op.op === 'sheet') return this.setSheet(op.sheet, false)

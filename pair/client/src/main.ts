@@ -1541,7 +1541,7 @@ async function lesson(entry: Entry, name: string) {
         // the teacher turns the slides, the student asks to (if allowed)
         case 'slide':
         case 'free':
-          if (peer.teacher && !teacher) board.apply(msg)
+          if (peer.teacher && !teacher) board.receive(msg)
           return
         case 'slide-ask':
           if (teacher && board.lesson?.free && typeof msg.id === 'string') board.goSlide(msg.id)
@@ -1559,7 +1559,7 @@ async function lesson(entry: Entry, name: string) {
       }
       // the teacher's sheet wins when two boards meet
       if (msg.op === 'sync' && teacher && !peer.teacher) delete msg.sheet
-      board.apply(msg)
+      board.receive(msg)
     },
     gone: (peer) => {
       heardNames.delete(peer.id)

@@ -32,8 +32,20 @@ export function shrinkImage(o: Record<string, unknown>, p: Pic) {
   o.scaleY = ((o.scaleY as number) ?? 1) / p.f
 }
 
-/** Moves and scales Fabric JSON objects about (0, 0): p → p·s + (dx, dy). Any origin works. */
-export function placeJson(objs: Record<string, unknown>[], s: number, dx: number, dy: number) {
+/** Lines that keep their thickness at any scale (a table's, a figure's) don't follow the objects: thin them too */
+function scaleStrokes(objs: Record<string, unknown>[], s: number) {
+  for (const o of objs) {
+    if (o.strokeUniform) {
+      if (typeof o.strokeWidth === 'number') o.strokeWidth *= s
+      if (Array.isArray(o.strokeDashArray)) o.strokeDashArray = o.strokeDashArray.map((d: number) => d * s)
+    }
+    if (Array.isArray(o.objects)) scaleStrokes(o.objects, s)
+  }
+}
+
+/** Moves and scales Fabric JSON objects about (0, 0): p → p·s + (dx, dy). Any origin works. `strokes`: uniform lines too. */
+export function placeJson(objs: Record<string, unknown>[], s: number, dx: number, dy: number, strokes = false) {
+  if (strokes) scaleStrokes(objs, s)
   for (const o of objs) {
     o.left = ((o.left as number) ?? 0) * s + dx
     o.top = ((o.top as number) ?? 0) * s + dy
