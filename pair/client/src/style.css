@@ -987,7 +987,28 @@ button.primary:hover {
 }
 
 .layers-pop {
-  min-width: 330px;
+  width: min(380px, calc(100vw - 16px));
+  max-height: calc(100vh - 80px);
+  overflow-y: auto;
+}
+
+.layer.item {
+  margin-left: 26px;
+}
+
+.layer.item .layer-name {
+  font-size: 13px;
+}
+
+.layers-pop .empty {
+  margin: 2px 34px 6px;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.layer button:disabled {
+  opacity: 0.25;
+  cursor: default;
 }
 
 .layer {
@@ -1031,9 +1052,19 @@ button.primary:hover {
   height: 18px;
 }
 
-.layer button.on:not(.layer-name) {
-  color: var(--danger);
+.layer button.flag {
+  color: var(--muted);
+  opacity: 0.45;
+}
+
+.layer button.flag.on {
+  color: var(--accent);
   background: transparent;
+  opacity: 1;
+}
+
+.layer button.flag.red.on {
+  color: var(--danger);
 }
 
 .layer button.sure {

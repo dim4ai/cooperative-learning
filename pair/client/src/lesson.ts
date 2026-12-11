@@ -80,20 +80,26 @@ export async function readLesson(file: Blob, page: { w: number; h: number }): Pr
   }
 
   const layers: Layer[] = []
-  const byName = new Map<string, Layer>()
+  const byKey = new Map<string, Layer>()
   /** bottom to top: the lowest place a layer had on any slide */
   const rank = new Map<string, number>()
-  const layerFor = (l: { id?: string; name: string; locked?: boolean; studentHidden?: boolean }, at: number) => {
-    const key = ours && l.id ? l.id : l.name
-    let L = byName.get(key)
+  /** `slide`: in a lesson each slide has its own layers; an ordinary board's are the same on every page */
+  const layerFor = (l: Omit<Layer, 'id'> & { id?: string }, at: number) => {
+    const key = `${l.slide ?? ''}/${l.id ?? l.name}`
+    let L = byKey.get(key)
     if (!L) {
-      L = { id: rid(), name: l.name.slice(0, 40), ...(l.locked ? { locked: true } : {}), ...(l.studentHidden ? { studentHidden: true } : {}) }
-      byName.set(key, L)
+      L = { ...l, id: rid(), name: l.name.slice(0, 40) }
+      byKey.set(key, L)
       layers.push(L)
     }
     rank.set(L.id, Math.min(rank.get(L.id) ?? Infinity, at))
     return L.id
   }
+  const flags = (l: SlideLayer) => ({
+    ...(l.locked && !l.studentDraggable ? { locked: true } : {}),
+    ...(l.studentHidden ? { studentHidden: true } : {}),
+    ...(l.studentDraggable ? { studentDraggable: true } : {}),
+  })
 
   const clean = async (objs: Json[]): Promise<Json[]> => {
     const out: Json[] = []
@@ -139,7 +145,9 @@ export async function readLesson(file: Blob, page: { w: number; h: number }): Pr
       const order = (Array.isArray(slide.layers) ? slide.layers : []) as SlideLayer[]
       const slideLayers = new Map<string, SlideLayer>(order.map((l) => [l.id, l]))
       const placed: Json[] = []
-      if (ours) order.forEach((L, i) => layerFor({ id: L.id, name: L.name || 'Слой', locked: L.locked, studentHidden: L.studentHidden }, i)) // empty ones too
+      const on = staged ? { slide: id } : {}
+      const own = (L: SlideLayer) => ({ ...on, ...(staged || ours ? { id: L.id } : {}), name: L.name || 'Слой', ...flags(L) })
+      if (ours || staged) order.forEach((L, i) => layerFor(own(L), i)) // empty ones too
       const cleaned = await clean(srcObjs)
       let ci = 0
       for (const src of srcObjs) {
@@ -147,23 +155,16 @@ export async function readLesson(file: Blob, page: { w: number; h: number }): Pr
         const o = cleaned[ci++]
         if (ours && typeof src.z === 'number') zOf.set(o, src.z)
         const L = slideLayers.get(src.layer as string)
-        const drag = !!src.studentDraggable || !!L?.studentDraggable
-        const fixed = (!!src.pinned || !!L?.locked) && !drag
-        if (ours ? src.pinned : fixed) o.locked = true
+        if (src.pinned && (ours || !src.studentDraggable)) o.locked = true
+        if (src.studentHidden || (!ours && L?.studentHidden)) o.secret = 'hidden'
+        else if (src.secret === 'open') o.secret = 'open'
         if (staged) {
           o.slide = id
           if (!ours || src.fromLesson) o.fromLesson = true
-          if (drag) o.drag = true
-          if (src.studentHidden || (!ours && L?.studentHidden)) o.secret = 'hidden'
-          else if (src.secret === 'open') o.secret = 'open'
+          if (ours ? typeof src.studentDraggable === 'boolean' : src.studentDraggable) o.drag = src.studentDraggable
         }
         // its place among the slide's layers; without layers: backdrop, then the rest
-        o.layer = layerFor(
-          ours && L
-            ? { id: L.id, name: L.name || 'Слой', locked: L.locked, studentHidden: L.studentHidden }
-            : { name: L?.name ?? (fixed ? 'Подложка' : 'Слой урока') },
-          L ? order.indexOf(L) : fixed ? -1 : 1,
-        )
+        o.layer = L ? layerFor(own(L), order.indexOf(L)) : layerFor({ ...on, name: o.locked ? 'Подложка' : 'Слой урока' }, o.locked ? -1 : 1)
         placed.push(o)
       }
       if (staged) {
@@ -180,6 +181,8 @@ export async function readLesson(file: Blob, page: { w: number; h: number }): Pr
         else placeJson(placed, k, 0, row * page.h)
       }
       objects.push(...placed)
+      // what is written goes to a layer above the slide's: the eraser won't cut them
+      if (staged && !layers.some((l) => l.slide === id && l.name === 'Записи')) layerFor({ ...on, name: 'Записи' }, 1e6)
       row++
     }
     if (stage.slides.length) {
@@ -189,8 +192,6 @@ export async function readLesson(file: Blob, page: { w: number; h: number }): Pr
   }
   layers.sort((a, b) => rank.get(a.id)! - rank.get(b.id)!) // stable: ties keep the order met
   if (zOf.size) objects.sort((a, b) => (zOf.get(a) ?? 0) - (zOf.get(b) ?? 0))
-  // what is written goes to a layer above the slides: the eraser won't cut them
-  if (staged && !ours && !byName.has('Записи')) layers.push({ id: rid(), name: 'Записи' })
   const title = String(lesson.meta?.title ?? '')
   const zoom = Number(lesson.pair?.zoom)
   const made: Lesson | null =
@@ -257,7 +258,7 @@ export async function writeLesson(a: {
     for (const [k, v] of Object.entries(o)) if (!['id', 'locked', 'layer', 'src', 'slide', 'drag', 'ed'].includes(k)) r[k] = v
     if (top) delete r.visible // off only because another slide is shown now
     if (o.ed && typeof o.ed === 'object') Object.assign(r, o.ed)
-    if (o.drag) r.studentDraggable = true
+    if (typeof o.drag === 'boolean') r.studentDraggable = o.drag
     if (o.secret === 'hidden') r.studentHidden = true
     if (top && o.id) r.uid = o.id
     if (top && o.locked) r.pinned = true
@@ -293,7 +294,11 @@ export async function writeLesson(a: {
     o.z = z // what is above what across pages too
     byPage.get(key)!.objs.push(o)
   }
-  const layers = a.layers.map((l) => ({ id: l.id, name: l.name, ...(l.locked ? { locked: true } : {}), ...(l.studentHidden ? { studentHidden: true } : {}) }))
+  const layersOn = (slide?: string) =>
+    a.layers
+      .filter((l) => l.slide === slide)
+      .map((l) => ({ id: l.id, name: l.name, ...(l.locked ? { locked: true } : {}), ...(l.studentHidden ? { studentHidden: true } : {}), ...(l.studentDraggable ? { studentDraggable: true } : {}) }))
+  const layers = layersOn()
   const slides = [...byPage.values()]
     .sort((p, q) => p.page[1] - q.page[1] || p.page[0] - q.page[0])
     .map(({ page: [i, j], objs }) => {
@@ -321,7 +326,7 @@ export async function writeLesson(a: {
         return {
           id: rid(), engine: 'fabric', width: SLIDE_W, height: SLIDE_H, background: bg || '#ffffff',
           ...(ruled ? { paper, paperColor: color } : {}),
-          sheet: p.sheet, layers, objects: objs,
+          sheet: p.sheet, layers: layersOn(p.id), objects: objs,
         }
       }),
     }

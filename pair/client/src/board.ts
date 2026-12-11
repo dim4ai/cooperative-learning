@@ -68,6 +68,10 @@ export interface Layer {
   name: string
   locked?: boolean
   studentHidden?: boolean
+  /** the student may move what came with the lesson and lies in it (✋ in the lesson editor) */
+  studentDraggable?: boolean
+  /** in a lesson every slide has its own layers */
+  slide?: string
 }
 
 export const BASE_LAYER = 'L1'
@@ -157,8 +161,6 @@ export class Board {
   bookmarks: Bookmark[] = []
   layers: Layer[] = [{ id: BASE_LAYER, name: 'Слой 1' }]
   activeLayer = BASE_LAYER
-  /** layers I hid on my screen only */
-  hiddenForMe = new Set<string>()
   /** every layer this board has had, by id: undo may bring back objects of a layer a file replaced */
   private seenLayers = new Map<string, Layer>()
   /** set by the page: the teacher sees layers hidden from the student (dimmed) */
@@ -215,7 +217,7 @@ export class Board {
       o.id ??= newId()
       if (!this.applying && !o._pending) {
         if (this.lesson) o.slide ??= this.pressSlide ?? this.lesson.slide
-        o.layer ??= this.targetLayer()
+        o.layer ??= this.targetLayer(o.slide)
         canvas.moveObjectTo(o, this.layerTopIndex(o.layer, o))
       }
       this.interactivity(o)
@@ -228,7 +230,7 @@ export class Board {
     // the eraser draws a stroke that cuts through everything under it: the ruling (a separate canvas) shows through
     canvas.on('before:path:created', ({ path }) => {
       if (this.tool === 'eraser') path.set({ stroke: '#000', globalCompositeOperation: 'destination-out' })
-      ;(path as Obj).layer = this.targetLayer()
+      ;(path as Obj).layer = this.targetLayer(this.pressSlide ?? undefined)
     })
     canvas.on('object:removed', ({ target }) => {
       const o = target as Obj
@@ -405,12 +407,12 @@ export class Board {
     }
     if (this.tool === 'reveal') {
       o.selectable = false
-      o.evented = !hidden && !!(o as Obj).secret
+      o.evented = !hidden && this.secretive(o as Obj)
       return
     }
     // what came with the lesson: the student moves only what is marked so (✋ in the lesson editor)
     if (this.theirs(o as Obj)) {
-      const drag = !!(o as Obj).drag && !(o as Obj).locked && !layerLocked && this.tool === 'select'
+      const drag = this.draggable(o as Obj) && !(o as Obj).locked && !hidden && this.tool === 'select'
       o.selectable = o.evented = drag
       o.hoverCursor = drag ? 'grab' : null
       o.set({ lockMovementX: !drag, lockMovementY: !drag, lockScalingX: true, lockScalingY: true, lockRotation: true, hasControls: false })
@@ -440,9 +442,27 @@ export class Board {
   /** Does the object show on my screen now */
   private shown(o: Obj) {
     if (this.lesson && !o._pending && o.slide !== this.lesson.slide) return false
-    if (!this.isTeacher && o.secret === 'hidden') return false
-    const L = this.layerOf(o)
-    return !L || !(this.hiddenForMe.has(L.id) || (!this.isTeacher && !!L.studentHidden))
+    return this.isTeacher || !this.concealed(o)
+  }
+
+  /** Hidden from the student: by itself or with its layer (and not opened since) */
+  concealed(o: Obj) {
+    return o.secret ? o.secret === 'hidden' : !!this.layerOf(o)?.studentHidden
+  }
+
+  /** Is, or was, hidden from the student */
+  private secretive(o: Obj) {
+    return !!o.secret || !!this.layerOf(o)?.studentHidden
+  }
+
+  /** May the student move it: what is drawn during the lesson — unless forbidden, what came with it — if allowed */
+  draggable(o: Obj) {
+    return o.fromLesson ? (o.drag ?? !!this.layerOf(o)?.studentDraggable) : true
+  }
+
+  /** Can't be moved: pinned by itself or with its layer */
+  pinnedDown(o: Obj) {
+    return !!o.locked || !!this.layerOf(o)?.locked
   }
 
   /** Came with the lesson, and I am the student: not mine to change */
@@ -460,8 +480,8 @@ export class Board {
 
   /** Shows a hidden object to the student, or hides it again */
   private toggleSecret(o: Obj) {
-    if (!this.isTeacher || !o.secret) return
-    o.secret = o.secret === 'hidden' ? 'open' : 'hidden'
+    if (!this.isTeacher || !this.secretive(o)) return
+    o.secret = this.concealed(o) ? 'open' : 'hidden'
     this.commit(o)
     this.canvas.requestRenderAll()
     this.onNotice(o.secret === 'open' ? 'Открыто: ученик это видит' : 'Снова скрыто от ученика')
@@ -498,8 +518,10 @@ export class Board {
   private showSlide() {
     const cur = slidesOf(this.lesson).find((s) => s.id === this.lesson!.slide)
     if (cur) this.setSheet(cur.sheet, false)
+    this.pickLayer()
     this.canvas.forEachObject((o) => this.interactivity(o))
     this.canvas.requestRenderAll()
+    this.onLayers()
   }
 
   /** Turns to a slide: at the same zoom, where it was left (a new one: from its top) */
@@ -626,6 +648,26 @@ export class Board {
 
   // ---------- layers ----------
 
+  /** The layers of the slide shown (of the board, without a lesson), bottom to top */
+  layersHere(slide = this.lesson?.slide) {
+    return this.layers.filter((l) => l.slide === slide)
+  }
+
+  /** The current layer is one of the slide's */
+  private pickLayer() {
+    const here = this.layersHere()
+    if (here.some((l) => l.id === this.activeLayer)) return
+    const l = [...here].reverse().find((x) => this.editable(x)) ?? here.at(-1)
+    if (l) this.activeLayer = l.id
+  }
+
+  /** What is in a layer of the slide shown, top first */
+  objectsIn(id: string): Obj[] {
+    return (this.canvas.getObjects() as Obj[])
+      .filter((o) => (o.layer ?? BASE_LAYER) === id && !o._pending && !isCut(o) && (!this.lesson || o.slide === this.lesson.slide))
+      .reverse()
+  }
+
   private layerOf(o: Obj) {
     return this.layers.find((l) => l.id === (o.layer ?? BASE_LAYER))
   }
@@ -665,29 +707,35 @@ export class Board {
   }
 
   private editable(l: Layer) {
-    return !l.locked && !this.hiddenForMe.has(l.id) && (this.isTeacher || !l.studentHidden)
+    return !l.locked && (this.isTeacher || !l.studentHidden)
   }
 
   /** The layer new objects go to: the active one if it can be drawn on, otherwise the top one that can */
-  private targetLayer() {
-    const act = this.layers.find((l) => l.id === this.activeLayer)
+  private targetLayer(slide = this.lesson?.slide) {
+    const here = this.layersHere(slide)
+    const act = here.find((l) => l.id === this.activeLayer)
     if (act && this.editable(act)) return act.id
-    let t = [...this.layers].reverse().find((l) => this.editable(l))
+    let t = [...here].reverse().find((l) => this.editable(l))
     if (!t) {
-      t = { id: 'L' + newId(), name: `Слой ${this.layers.length + 1}` }
+      t = this.freshLayer(slide)
       this.layers.push(t)
       this.layersChanged()
     }
     if (act) {
-      const why = act.locked ? 'заблокирован' : this.hiddenForMe.has(act.id) ? 'скрыт у вас' : 'скрыт от ученика'
+      const why = act.locked ? 'закреплён' : 'скрыт от ученика'
       this.onNotice(`Слой «${act.name}» ${why}, рисую в «${t.name}»`)
     }
-    this.activeLayer = t.id
+    if (slide === this.lesson?.slide) this.activeLayer = t.id
     this.onLayers()
     return t.id
   }
 
+  private freshLayer(slide = this.lesson?.slide): Layer {
+    return { id: 'L' + newId(), name: `Слой ${this.layersHere(slide).length + 1}`, ...(slide ? { slide } : {}) }
+  }
+
   private layersChanged(send = true) {
+    this.pickLayer()
     this.resort()
     this.canvas.forEachObject((o) => this.interactivity(o))
     const sel = this.canvas.getActiveObjects()
@@ -704,7 +752,7 @@ export class Board {
 
   addLayer() {
     const at = Math.max(0, this.layers.findIndex((l) => l.id === this.activeLayer)) + 1
-    const fresh: Layer = { id: 'L' + newId(), name: `Слой ${this.layers.length + 1}` }
+    const fresh = this.freshLayer()
     this.layers.splice(at, 0, fresh)
     this.activeLayer = fresh.id
     this.layersChanged()
@@ -716,35 +764,130 @@ export class Board {
     this.layersChanged()
   }
 
+  /** The layer next to one on the slide: dir +1 — above it, -1 — below */
+  layerBeside(id: string, dir: 1 | -1): Layer | undefined {
+    const here = this.layersHere()
+    const i = here.findIndex((l) => l.id === id)
+    return i < 0 ? undefined : here[i + dir]
+  }
+
   /** dir +1: up (drawn above), -1: down */
   moveLayer(id: string, dir: 1 | -1) {
+    const other = this.layerBeside(id, dir)
+    if (!other) return
     const i = this.layers.findIndex((l) => l.id === id)
-    const j = i + dir
-    if (i < 0 || j < 0 || j >= this.layers.length) return
+    const j = this.layers.indexOf(other)
     ;[this.layers[i], this.layers[j]] = [this.layers[j], this.layers[i]]
     this.layersChanged()
   }
 
-  /** Deletes a layer with its objects (the objects come back with Ctrl+Z, into the top layer) */
+  /** Deletes a layer with its objects (both come back with Ctrl+Z) */
   deleteLayer(id: string) {
-    if (this.layers.length < 2) return
-    const inside = this.canvas.getObjects().filter((o) => (o as Obj).layer === id || (!(o as Obj).layer && id === BASE_LAYER))
+    const L = this.layers.find((l) => l.id === id)
+    if (!L || this.layersHere().length < 2) return
+    const inside = this.canvas.getObjects().filter((o) => ((o as Obj).layer ?? BASE_LAYER) === id)
     this.canvas.discardActiveObject()
+    this.seenLayers.set(id, L)
     this.tx(() => inside.length && this.canvas.remove(...inside))
     this.layers = this.layers.filter((l) => l.id !== id)
-    if (this.activeLayer === id) this.activeLayer = this.layers.at(-1)!.id
     this.layersChanged()
   }
 
-  countInLayer(id: string) {
-    return this.canvas.getObjects().filter((o) => ((o as Obj).layer ?? BASE_LAYER) === id && !isCut(o)).length
+  // what the list of layers sets: for one object, or for a whole layer (its objects' own settings follow)
+
+  /** Applies a change to objects, shows and sends it */
+  private retouch(objs: Obj[], fn: (o: Obj) => void) {
+    objs.forEach(fn)
+    this.commit(...objs)
+    this.canvas.forEachObject((o) => this.interactivity(o))
+    if (this.canvas.getActiveObjects().some((o) => !o.visible)) this.canvas.discardActiveObject()
+    this.canvas.requestRenderAll()
+    this.onSelection()
+    this.onLayers()
   }
 
-  /** Shows or hides a layer on my screen only */
-  toggleHidden(id: string) {
-    if (this.hiddenForMe.has(id)) this.hiddenForMe.delete(id)
-    else this.hiddenForMe.add(id)
-    this.layersChanged(false)
+  setConcealed(o: Obj, on: boolean) {
+    this.retouch([o], (x) => (x.secret = on ? 'hidden' : 'open'))
+  }
+
+  setDraggable(o: Obj, on: boolean) {
+    this.retouch([o], (x) => {
+      x.fromLesson = true
+      x.drag = on
+    })
+  }
+
+  setPinned(o: Obj, on: boolean) {
+    const L = this.layerOf(o)
+    if (!on && L?.locked) {
+      // out of a pinned layer: the others stay pinned, each by itself
+      const others = this.objectsIn(L.id).filter((x) => x !== o && !x.locked)
+      this.retouch(others, (x) => (x.locked = true))
+      this.patchLayer(L.id, { locked: false })
+    }
+    this.retouch([o], (x) => (x.locked = on))
+  }
+
+  layerConcealed(l: Layer) {
+    const objs = this.objectsIn(l.id)
+    return objs.length ? objs.every((o) => this.concealed(o)) : !!l.studentHidden
+  }
+
+  layerDraggable(l: Layer) {
+    const objs = this.objectsIn(l.id)
+    return objs.length ? objs.every((o) => this.draggable(o)) : !!l.studentDraggable
+  }
+
+  layerPinned(l: Layer) {
+    const objs = this.objectsIn(l.id)
+    return !!l.locked || (objs.length > 0 && objs.every((o) => o.locked))
+  }
+
+  setLayerConcealed(l: Layer, on: boolean) {
+    this.patchLayer(l.id, { studentHidden: on })
+    this.retouch(this.objectsIn(l.id).filter((o) => o.secret || this.concealed(o) !== on), (o) => (o.secret = on ? 'hidden' : 'open'))
+  }
+
+  setLayerDraggable(l: Layer, on: boolean) {
+    this.patchLayer(l.id, { studentDraggable: on })
+    this.retouch(this.objectsIn(l.id).filter((o) => this.draggable(o) !== on), (o) => {
+      o.fromLesson = true
+      o.drag = on
+    })
+  }
+
+  setLayerPinned(l: Layer, on: boolean) {
+    this.patchLayer(l.id, { locked: on })
+    if (!on) this.retouch(this.objectsIn(l.id).filter((o) => o.locked), (o) => (o.locked = false))
+  }
+
+  /** Moves an object to the layer above or below, on top of what is there */
+  shiftObject(o: Obj, dir: 1 | -1) {
+    const to = this.layerBeside(o.layer ?? BASE_LAYER, dir)
+    if (!to) return
+    this.canvas.discardActiveObject()
+    o.layer = to.id
+    this.canvas.moveObjectTo(o, this.layerTopIndex(to.id, o))
+    this.retouch([o], () => {})
+    this.onOp({ op: 'order', ids: this.ids() })
+  }
+
+  removeObject(o: Obj) {
+    this.canvas.discardActiveObject()
+    this.tx(() => this.canvas.remove(o))
+    this.canvas.requestRenderAll()
+  }
+
+  /** Selects an object from the list, and shows it if it is off the screen */
+  pickObject(o: Obj) {
+    this.setTool('select')
+    this.canvas.discardActiveObject()
+    if (this.layerOf(o)?.locked) this.onNotice('Слой закреплён: чтобы двигать, снимите замок')
+    else this.canvas.setActiveObject(o)
+    const p = o.getCenterPoint()
+    const s = this.sceneToScreen(p.x, p.y)
+    if (s.x < 0 || s.y < 0 || s.x > this.canvas.width || s.y > this.canvas.height) this.lookAt(p.x, p.y, this.canvas.getZoom())
+    this.canvas.requestRenderAll()
   }
 
   /** Moves the selected objects to the top of a layer */
@@ -766,15 +909,16 @@ export class Board {
   /**
    * Draws the objects layer by layer. A layer with eraser strokes is drawn on its own
    * canvas first, so the strokes cut through that layer only and not the layers below.
-   * The teacher sees layers hidden from the student dimmed.
+   * The teacher sees what is hidden from the student dimmed.
    */
   private renderLayers(ctx: CanvasRenderingContext2D, objects: FabricObject[], whole: (ctx: CanvasRenderingContext2D, o: FabricObject[]) => void) {
     // an object still hidden from the student is pale on the teacher's screen
     const plain = (cx: CanvasRenderingContext2D, objs: FabricObject[]) => {
-      if (!this.isTeacher || !objs.some((o) => (o as Obj).secret === 'hidden')) return whole(cx, objs)
+      const pale = (o: FabricObject) => !isCut(o) && this.concealed(o as Obj)
+      if (!this.isTeacher || !objs.some(pale)) return whole(cx, objs)
       for (const o of objs) {
         const alpha = cx.globalAlpha
-        if ((o as Obj).secret === 'hidden') cx.globalAlpha = alpha * 0.35
+        if (pale(o)) cx.globalAlpha = alpha * 0.35
         whole(cx, [o])
         cx.globalAlpha = alpha
       }
@@ -787,9 +931,8 @@ export class Board {
       else runs.push({ layer: l, objs: [o] })
     }
     runs.forEach((run, i) => {
-      const dim = this.isTeacher && !!this.layers.find((l) => l.id === run.layer)?.studentHidden
       const cuts = i > 0 && run.objs.some((o) => isCut(o) && o.visible)
-      if (!dim && !cuts) return plain(ctx, run.objs)
+      if (!cuts) return plain(ctx, run.objs)
       const off = (this.offscreen ??= document.createElement('canvas'))
       if (off.width !== ctx.canvas.width || off.height !== ctx.canvas.height) {
         off.width = ctx.canvas.width
@@ -802,7 +945,7 @@ export class Board {
       plain(o2, run.objs)
       ctx.save()
       ctx.setTransform(1, 0, 0, 1, 0, 0)
-      ctx.globalAlpha = dim ? 0.45 : 1
+      ctx.globalAlpha = 1
       ctx.drawImage(off, 0, 0)
       ctx.restore()
     })
@@ -820,8 +963,8 @@ export class Board {
     for (const o of this.canvas.getObjects() as Obj[]) {
       if (isCut(o) || !o.visible) continue
       if (this.tool === 'reveal') {
-        if (!o.secret) continue
-        ctx.strokeStyle = o.secret === 'hidden' ? '#ea580c' : '#16a34a'
+        if (!this.secretive(o)) continue
+        ctx.strokeStyle = this.concealed(o) ? '#ea580c' : '#16a34a'
       } else ctx.strokeStyle = o.locked ? '#dc2626' : 'rgba(37, 99, 235, 0.35)'
       const pts = o.getCoords()
       ctx.beginPath()
@@ -1134,7 +1277,7 @@ export class Board {
     if (step.lesson) this.backToLesson(step.lesson.before)
     // one change per object in a step (squash), so the order is free: forward keeps what was above what
     for (const ch of step) await this.put(ch.id, ch.before)
-    this.reviveLayers()
+    this.reviveLayers(!!step.lesson)
     this.redoStack.push(step)
     this.onHistory()
   }
@@ -1146,7 +1289,7 @@ export class Board {
     this.canvas.discardActiveObject()
     if (step.lesson) this.backToLesson(step.lesson.after)
     for (const ch of step) await this.put(ch.id, ch.after)
-    this.reviveLayers()
+    this.reviveLayers(!!step.lesson)
     this.undoStack.push(step)
     this.onHistory()
   }
@@ -1226,8 +1369,8 @@ export class Board {
     const target = this.targetLayer()
     const fresh = states.map((s) => {
       const l = this.layers.find((x) => x.id === s.layer)
-      const plain = this.isTeacher ? {} : { fromLesson: false, drag: false, secret: undefined } // the student's copy is the student's
-      return { ...s, ...plain, slide: this.lesson?.slide, id: newId(), locked: false, layer: l && this.editable(l) ? l.id : target, left: s.left + 24, top: s.top + 24 }
+      const plain = this.isTeacher ? {} : { fromLesson: false, drag: undefined, secret: undefined } // the student's copy is the student's
+      return { ...s, ...plain, slide: this.lesson?.slide, id: newId(), locked: false, layer: l && l.slide === this.lesson?.slide && this.editable(l) ? l.id : target, left: s.left + 24, top: s.top + 24 }
     })
     this.clip = fresh // pasting again steps further
     const objs = await util.enlivenObjects<FabricObject>(fresh)
@@ -1300,7 +1443,7 @@ export class Board {
       g = new Group(ordered)
       ;(g as Obj).layer = (ordered.at(-1) as Obj).layer
       const all = ordered as Obj[]
-      if (all.some((o) => o.fromLesson)) Object.assign(g, { fromLesson: true, drag: all.every((o) => o.drag) })
+      if (all.some((o) => o.fromLesson)) Object.assign(g, { fromLesson: true, drag: all.every((o) => this.draggable(o)) })
       if (all.some((o) => o.secret)) (g as Obj).secret = all.some((o) => o.secret === 'hidden') ? 'hidden' : 'open'
       c.add(g)
     })
@@ -1503,7 +1646,6 @@ export class Board {
       if (old.length) c.remove(...old)
       this.layers = list
       this.activeLayer = list.filter(drawable).at(-1)!.id
-      this.hiddenForMe.clear()
       this.layersChanged()
       for (const o of objs) {
         delete o.id // ours, fresh: the same file may be opened twice
@@ -1523,14 +1665,19 @@ export class Board {
   }
 
   /** Layers that objects brought back by undo/redo stand in, if a file has replaced them since */
-  private reviveLayers() {
+  private reviveLayers(file = false) {
     const have = new Set(this.layers.map((l) => l.id))
-    const need = new Set<string>()
-    for (const o of this.canvas.getObjects() as Obj[]) if (o.layer && !have.has(o.layer)) need.add(o.layer)
+    const need = new Map<string, string | undefined>()
+    for (const o of this.canvas.getObjects() as Obj[]) if (o.layer && !have.has(o.layer)) need.set(o.layer, o.slide)
+    // a file brought back: its empty layers too (what is written goes to one)
+    if (file && this.lesson) {
+      const ids = new Set(slidesOf(this.lesson).map((s) => s.id))
+      for (const [id, l] of this.seenLayers) if (l.slide && ids.has(l.slide) && !have.has(id)) need.set(id, l.slide)
+    }
     if (!need.size) return
     // in the order they had (the map keeps it), then any never seen
     for (const [id, l] of this.seenLayers) if (need.delete(id)) this.layers.push(l)
-    for (const id of need) this.layers.push({ id, name: `Слой ${this.layers.length + 1}` })
+    for (const [id, slide] of need) this.layers.push({ ...this.freshLayer(this.lesson ? slide : undefined), id })
     this.layersChanged()
   }
 
@@ -1634,7 +1781,7 @@ export class Board {
   contents(skipLayers = new Set<string>()) {
     const { w, h } = pageBox(this.sheet)
     return (this.canvas.getObjects() as Obj[])
-      .filter((o) => !o._pending && !skipLayers.has(o.layer ?? BASE_LAYER) && (this.isTeacher || o.secret !== 'hidden'))
+      .filter((o) => !o._pending && !skipLayers.has(o.layer ?? BASE_LAYER) && (this.isTeacher || !this.concealed(o)))
       .map((o) => {
         const r = o.getBoundingRect()
         const page: [number, number] = [Math.floor((r.left + r.width / 2) / w), Math.floor((r.top + r.height / 2) / h)]
@@ -1724,7 +1871,6 @@ export class Board {
       const list = validLayers(op.list)
       if (!list.length) return
       this.layers = list
-      if (!list.some((l) => l.id === this.activeLayer)) this.activeLayer = list.at(-1)!.id
       return this.layersChanged(false)
     }
     if (op.op === 'bookmarks') {
@@ -1875,7 +2021,7 @@ function validLayers(list: unknown): Layer[] {
   if (!Array.isArray(list)) return []
   return list
     .filter((l) => l && typeof l.id === 'string' && typeof l.name === 'string')
-    .map((l) => ({ id: l.id, name: String(l.name).slice(0, 40), locked: !!l.locked, studentHidden: !!l.studentHidden }))
+    .map((l) => ({ id: l.id, name: String(l.name).slice(0, 40), locked: !!l.locked, studentHidden: !!l.studentHidden, studentDraggable: !!l.studentDraggable, ...(typeof l.slide === 'string' ? { slide: l.slide } : {}) }))
 }
 
 /** One change per object: its state before the step and after it, in the order first touched */

@@ -15,6 +15,7 @@ import { Rectifier, setupFix, validFix, pageAspect, type Fix } from './camfix'
 import { camEntry, camLink, camOwner, myCamTag, phoneScreen, qrSvg } from './phonecam'
 import { openFeedback } from './feedback'
 import { blocksOf, keepBlocks, lessonBar } from './stages'
+import { layersPanel } from './layers'
 
 const app = document.getElementById('app')!
 
@@ -607,76 +608,15 @@ async function lesson(entry: Entry, name: string) {
     showPage()
   }
 
-  // layers, as in the lesson editor
+  // layers, as in the lesson editor: the teacher's, and only those of the slide shown
   const layersBtn = btn(icons.layers, 'Слои', () => {})
-  const refreshLayers = popover(layersBtn, (pop) => {
-    pop.classList.add('layers-pop')
-    const sel = board.canvas.getActiveObjects()
-    for (const l of [...board.layers].reverse()) {
-      const r = el('div', { class: 'layer' })
-      r.classList.toggle('on', l.id === board.activeLayer)
-      const name = el('button', { class: 'layer-name', title: 'Сделать текущим: новое рисуется в нём. Двойной щелчок — переименовать' }, '')
-      name.textContent = `${l.name} · ${board.countInLayer(l.id)}`
-      name.addEventListener('click', () => board.setActiveLayer(l.id))
-      name.addEventListener('dblclick', () => {
-        const input = el('input', { value: l.name, maxlength: '40', class: 'layer-rename' }) as HTMLInputElement
-        name.replaceWith(input)
-        input.focus()
-        input.select()
-        const done = () => {
-          const v = input.value.trim()
-          if (v && v !== l.name) board.patchLayer(l.id, { name: v })
-          else refreshLayers()
-        }
-        input.addEventListener('keydown', (e) => {
-          if (e.key === 'Enter') done()
-          if (e.key === 'Escape') refreshLayers()
-        })
-        input.addEventListener('blur', done)
-      })
-      const icon = (svg: string, title: string, on: boolean, act: () => void, cls = '') => {
-        const b = btn(svg, title, act, cls)
-        b.classList.toggle('on', on)
-        return b
-      }
-      const mine = board.hiddenForMe.has(l.id)
-      r.append(
-        name,
-        ...(sel.length ? [icon(icons.moveIn, 'Перенести выделенное в этот слой', false, () => board.moveSelectionToLayer(l.id), 'edit')] : []),
-        icon(mine ? icons.eyeOff : icons.eye, mine ? 'Показать у себя' : 'Скрыть у себя (собеседник видит)', mine, () => board.toggleHidden(l.id)),
-        icon(icons.boardLock, l.locked ? 'Разблокировать слой' : 'Заблокировать слой: его нельзя выделить и стереть', !!l.locked, () =>
-          board.patchLayer(l.id, { locked: !l.locked }), 'edit'),
-        ...(teacher
-          ? [icon(icons.studentHidden, l.studentHidden ? 'Показать ученику' : 'Скрыть от ученика (у вас слой бледный)', !!l.studentHidden, () =>
-              board.patchLayer(l.id, { studentHidden: !l.studentHidden }), 'edit')]
-          : []),
-        icon(icons.up, 'Выше', false, () => board.moveLayer(l.id, 1), 'edit'),
-        icon(icons.down, 'Ниже', false, () => board.moveLayer(l.id, -1), 'edit'),
-      )
-      if (board.layers.length > 1) {
-        const del = icon(icons.trash, 'Удалить слой', false, () => {
-          if (board.countInLayer(l.id) && !del.dataset.sure) {
-            del.dataset.sure = '1'
-            del.classList.add('sure')
-            del.title = `Удалить вместе с объектами (${board.countInLayer(l.id)})? Нажмите ещё раз; вернуть — Ctrl+Z`
-            return
-          }
-          board.deleteLayer(l.id)
-        }, 'edit')
-        r.append(del)
-      }
-      pop.append(r)
-    }
-    const add = el('button', { class: 'wide edit' }, `${icons.plus}<span>Новый слой</span>`)
-    add.addEventListener('click', () => board.addLayer())
-    pop.append(add)
-    if (!teacher) return
-    pop.append(el('p', { class: 'pop-hint' }, 'Скрытое от ученика всё равно передаётся в его браузер: для заготовок и ответов, а не для секретов.'))
-  })
-  board.onLayers = () => refreshLayers()
+  if (teacher) {
+    const refresh = layersPanel({ board, btn, popover: (fill) => popover(layersBtn, fill) })
+    const soon = throttle(refresh, 250)
+    board.onLayers = refresh
+    for (const e of ['object:added', 'object:removed', 'object:modified', 'selection:created', 'selection:updated', 'selection:cleared'] as const) board.canvas.on(e, soon)
+  }
   board.onNotice = (text) => say(text, 3500)
-  board.canvas.on('selection:created', () => refreshLayers())
-  board.canvas.on('selection:cleared', () => refreshLayers())
 
   const followBtn = btn(icons.follow, 'Следовать за мной: ученик видит доску так же, как вы', () => setFollow(!following))
   const lockBtn = btn(icons.boardLock, 'Заблокировать доску ученика: он сможет только смотреть и показывать указкой', () =>
@@ -753,8 +693,7 @@ async function lesson(entry: Entry, name: string) {
     texts,
     el('div', { class: 'grow' }),
     paperBtn,
-    layersBtn,
-    ...(teacher ? [followBtn, lockBtn] : []),
+    ...(teacher ? [layersBtn, followBtn, lockBtn] : []),
     menuBtn,
   )
 
