@@ -14,6 +14,7 @@ import { Minimap } from './minimap'
 import { Rectifier, setupFix, validFix, pageAspect, type Fix } from './camfix'
 import { camEntry, camLink, camOwner, myCamTag, phoneScreen, qrSvg } from './phonecam'
 import { openFeedback } from './feedback'
+import { blocksOf, keepBlocks, lessonBar } from './stages'
 
 const app = document.getElementById('app')!
 
@@ -21,6 +22,7 @@ type ToolId = Exclude<Tool, 'pipette'> | 'image' | 'snapshot' | 'pdf'
 const TOOLS: { id: ToolId; title: string; key?: string }[] = [
   { id: 'select', title: 'Выбор', key: 'V' },
   { id: 'lock', title: 'Закрепление: щёлкните объект, чтобы закрепить или открепить его', key: 'K' },
+  { id: 'reveal', title: 'Открыть скрытое: щёлкните бледный предмет, чтобы показать его ученику или снова спрятать', key: 'S' },
   { id: 'hand', title: 'Перемещение доски (или пробел)', key: 'H' },
   { id: 'pointer', title: 'Указка: собеседник видит след', key: 'U' },
   { id: 'pen', title: 'Ручка', key: 'P' },
@@ -39,6 +41,7 @@ const TOOLS: { id: ToolId; title: string; key?: string }[] = [
 /** The left panel: single tools and groups that open sideways; a group shows its last used tool. */
 const PANEL: { members: ToolId[]; title?: string }[] = [
   { members: ['select', 'lock'] },
+  { members: ['reveal'] },
   { members: ['hand'] },
   { members: ['pointer'] },
   { members: ['pen', 'marker'] },
@@ -289,7 +292,8 @@ async function lesson(entry: Entry, name: string) {
   }
   const pick = (id: ToolId) => {
     if (board.readOnly && id !== 'hand' && id !== 'pointer') return
-    if (id === 'lock' && !teacher) return // pinning is the teacher's
+    if ((id === 'lock' || id === 'reveal') && !teacher) return // pinning and opening what is hidden are the teacher's
+    if (id === 'reveal' && !board.lesson) return
     if (id === 'image') $<HTMLInputElement>('#file').click()
     else if (id === 'pdf') importPdf()
     else if (id === 'snapshot') snapshot(null)
@@ -299,8 +303,10 @@ async function lesson(entry: Entry, name: string) {
   const groups: G[] = []
   const closeFlyouts = () => groups.forEach((g) => g.flyout?.setAttribute('hidden', ''))
   for (const { members: all, title } of PANEL) {
-    const members = all.filter((id) => teacher || id !== 'lock')
+    const members = all.filter((id) => teacher || (id !== 'lock' && id !== 'reveal'))
+    if (!members.length) continue
     const wrap = el('div', { class: 'tool-group' })
+    if (members[0] === 'reveal') wrap.hidden = true // only in a lesson
     const button = el('button') as HTMLButtonElement
     const g: G = {
       members,
@@ -519,7 +525,9 @@ async function lesson(entry: Entry, name: string) {
     const cropping = !!board.cropping
     selActions.forEach((b) => (b.hidden = cropping))
     cropDone.hidden = cropCancel.hidden = !cropping
-    if (!cropping && board.pinnedSelected) {
+    if (!cropping && board.theirsSelected) {
+      selActions.forEach((b) => (b.hidden = b !== dupBtn)) // the lesson's own: the student only moves it or takes a copy
+    } else if (!cropping && board.pinnedSelected) {
       selActions.forEach((b) => (b.hidden = b !== dupBtn && (b !== unpinBtn || !teacher))) // only the teacher unpins
     } else if (!cropping) {
       unpinBtn.hidden = true
@@ -566,7 +574,7 @@ async function lesson(entry: Entry, name: string) {
     }
     head('Разлиновка')
     const papers = row('papers')
-    for (const p of PAPERS) choice(papers, p.label, sh.paper === p.value, () => setSheet({ paper: p.value }))
+    for (const p of PAPERS) choice(papers, p.label, sh.paper === p.value, () => setSheet({ paper: p.value, unit: 0 }))
     head('Линии разметки')
     const colorsRow = row()
     for (const c of LINE_COLORS) {
@@ -678,7 +686,7 @@ async function lesson(entry: Entry, name: string) {
   popover(menuBtn, (pop) => {
     const open = el('button', { class: 'wide edit' }, `${icons.open}<span>Открыть урок…</span>`)
     open.addEventListener('click', () => {
-      if (board.canvas.getObjects().length && !open.dataset.sure) {
+      if ((board.lesson || board.canvas.getObjects().length) && !open.dataset.sure) {
         open.dataset.sure = '1'
         open.querySelector('span')!.textContent = 'Урок откроется вместо того, что на доске. Нажмите ещё раз (вернуть — Ctrl+Z)'
         return
@@ -700,7 +708,7 @@ async function lesson(entry: Entry, name: string) {
       a.click()
       setTimeout(() => URL.revokeObjectURL(a.getAttribute('href')!), 10_000)
     })
-    const clear = el('button', { class: 'wide danger edit' }, `${icons.trash}<span>Очистить доску</span>`)
+    const clear = el('button', { class: 'wide danger edit' }, `${icons.trash}<span>${board.lesson ? 'Очистить слайд' : 'Очистить доску'}</span>`)
     clear.addEventListener('click', () => {
       if (!clear.dataset.sure) {
         clear.dataset.sure = '1'
@@ -724,8 +732,17 @@ async function lesson(entry: Entry, name: string) {
     pop.append(open, keep, save, pdf, clear)
   })
 
+  const bar = lessonBar({ board, app, teacher, btn, popover, closePops: () => closePops(), turn: (id) => turnTo(id) })
+  board.onLesson = () => {
+    bar.refresh()
+    const tool = tools.querySelector<HTMLElement>('button[data-tool="reveal"]')?.parentElement
+    if (tool) tool.hidden = !board.lesson
+    if (!board.lesson && board.tool === 'reveal') board.setTool('select')
+  }
+
   top.append(
     section('history', undoBtn, redoBtn),
+    bar.el,
     sep(),
     view,
     sep(),
@@ -746,7 +763,7 @@ async function lesson(entry: Entry, name: string) {
   function savePrefs() {
     if (!restored) return
     try {
-      localStorage.setItem(PREFS_KEY, JSON.stringify({ sheet: board.sheet, color: board.color, width: board.width, fill: board.fill, text: board.text }))
+      localStorage.setItem(PREFS_KEY, JSON.stringify({ sheet: board.lesson ? loadPrefs().sheet : board.sheet, color: board.color, width: board.width, fill: board.fill, text: board.text }))
     } catch {}
   }
   function setSheet(patch: Partial<Sheet>) {
@@ -851,6 +868,7 @@ async function lesson(entry: Entry, name: string) {
     pop.append(form)
     if (!board.bookmarks.length) pop.append(el('p', { class: 'pop-hint' }, 'Закладка запоминает, какая часть доски сейчас на экране и в каком масштабе.'))
     for (const b of board.bookmarks) {
+      if (board.lesson && b.slide !== board.lesson.slide && !(teacher && b.slide)) continue // on a slide the student can't turn to
       const row = el('div', { class: 'mark-row' })
       const go = el('button', { class: 'wide' }, `${icons.bookmark}<span></span>`)
       go.querySelector('span')!.textContent = b.name
@@ -940,7 +958,7 @@ async function lesson(entry: Entry, name: string) {
    * the name and the folder; otherwise it downloads. The student's copy leaves out what is hidden from them.
    */
   async function saveLesson() {
-    if (!board.canvas.getObjects().length) return say('Доска пуста')
+    if (!board.lesson && !board.canvas.getObjects().length) return say('Доска пуста')
     const stamp = new Date().toLocaleDateString('ru-RU')
     const suggested = `${(lessonTitle || `Урок ${stamp}`).replace(/[\\/:*?"<>|\u0000-\u001f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80).trim()}.colesson`
     const pick = (window as unknown as { showSaveFilePicker?: (o: unknown) => Promise<FileSystemFileHandle> }).showSaveFilePicker
@@ -966,6 +984,8 @@ async function lesson(entry: Entry, name: string) {
         sheet: board.sheet,
         bookmarks: board.bookmarks,
         page: pageBox(board.sheet),
+        lesson: board.lesson,
+        ...(board.lesson ? { blocks: blocksOf(board.lesson.id).blocks, files: blocksOf(board.lesson.id).media, zoom: board.canvas.getZoom() / board.fitZoom() } : {}),
       })
       if (handle) {
         const w = await handle.createWritable()
@@ -999,7 +1019,7 @@ async function lesson(entry: Entry, name: string) {
     const { isChattern } = await import('./chattern')
     const lessonFile = isLesson(head)
     if (!lessonFile && !isChattern(head)) return say('Этот файл не поддерживается')
-    const had = board.canvas.getObjects().length > 0
+    const had = !!board.lesson || board.canvas.getObjects().length > 0
     say('Открываем…', 60_000)
     try {
       let n = 0
@@ -1011,8 +1031,11 @@ async function lesson(entry: Entry, name: string) {
         const got = await readLesson(file, pageBox(board.sheet))
         if (saved) board.mergeBookmarks(saved.bookmarks)
         lessonTitle = got.title || file.name.replace(/\.colesson$/i, '')
-        n = await board.replaceWith(got.objects, got.layers)
-        note = `Открыт урок${got.title ? ` «${got.title}»` : ''}: слайдов ${got.slides}, по одному на страницу`
+        if (got.lesson) keepBlocks(got.lesson.id, got.blocks, got.media)
+        n = await board.replaceWith(got.objects, got.layers, got.lesson)
+        if (got.lesson) n ||= 1 // a lesson of empty slides is a lesson too
+        note = `Открыт урок${got.title ? ` «${got.title}»` : ''}`
+        if (got.lesson) note += `: этапов ${got.lesson.stages.length}, слайдов ${got.slides}`
       } else {
         const { readChattern } = await import('./chattern')
         const { placeJson } = await import('./pictures')
@@ -1366,6 +1389,12 @@ async function lesson(entry: Entry, name: string) {
   }
 
   // ---------- the teacher's controls: follow me, lock the student's board ----------
+  /** Turns the lesson to a slide, for both. The teacher's side decides: the student's asks it */
+  function turnTo(id: string) {
+    const led = [...states.values()].some(({ peer, state }) => peer.teacher && state === 'connected')
+    if (teacher || !led) board.goSlide(id)
+    else if (board.lesson?.free) peers.broadcast({ op: 'slide-ask', id })
+  }
   let following = false
   let boardLocked = false
   const sendView = throttle(() => {
@@ -1509,6 +1538,14 @@ async function lesson(entry: Entry, name: string) {
           else fixes.delete(msg.tag)
           return applyFix(msg.tag)
         }
+        // the teacher turns the slides, the student asks to (if allowed)
+        case 'slide':
+        case 'free':
+          if (peer.teacher && !teacher) board.apply(msg)
+          return
+        case 'slide-ask':
+          if (teacher && board.lesson?.free && typeof msg.id === 'string') board.goSlide(msg.id)
+          return
         case 'lock':
           if (peer.teacher && !teacher && msg.on !== board.readOnly) lockedByTeacher(!!msg.on)
           return

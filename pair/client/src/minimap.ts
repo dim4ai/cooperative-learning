@@ -65,7 +65,7 @@ export class Minimap {
   /** Renders everything on the board into a small picture */
   private shoot() {
     const c = this.board.canvas
-    const objs = c.getObjects()
+    const objs = c.getObjects().filter((o) => o.visible)
     if (!objs.length) {
       this.content = null
       return

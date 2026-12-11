@@ -125,7 +125,7 @@ button.primary:hover {
 /* tools are docked: left column and top bar, separated from the sheet by a line, never over it */
 #wrap {
   position: absolute;
-  inset: 52px 56px 0 56px;
+  inset: 52px calc(56px + var(--notes-right, 0px)) var(--notes-bottom, 0px) calc(56px + var(--notes-left, 0px));
   background: var(--bg);
   overflow: hidden;
   touch-action: none;
@@ -348,7 +348,7 @@ button.primary:hover {
 #videos {
   position: absolute;
   top: 62px;
-  right: 66px;
+  right: calc(66px + var(--notes-right, 0px));
   display: flex;
   flex-direction: column;
   align-items: flex-end;
@@ -443,7 +443,7 @@ button.primary:hover {
 #status {
   position: absolute;
   left: 50%;
-  bottom: 18px;
+  bottom: calc(18px + var(--notes-bottom, 0px));
   transform: translateX(-50%);
   max-width: min(620px, calc(100% - 140px));
   background: var(--ink);
@@ -480,7 +480,7 @@ button.primary:hover {
 
 @media (max-width: 700px) {
   #wrap {
-    inset: 52px 0 52px 56px;
+    inset: 52px 0 calc(52px + var(--notes-bottom, 0px)) 56px;
   }
   #side {
     top: auto;
@@ -1815,4 +1815,227 @@ button.primary:hover {
 .card button.primary:disabled {
   opacity: 0.5;
   cursor: default;
+}
+
+/* ---------- a lesson on the board: stages, slides, the teacher's notes ---------- */
+
+.lesson-bar {
+  margin-left: 6px;
+  padding: 2px;
+  border-radius: 12px;
+  background: var(--accent-soft);
+}
+
+#topbar .lesson-bar .stage-now {
+  width: auto;
+  max-width: 260px;
+  padding: 0 10px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+#topbar .lesson-bar .stage-now span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+#topbar .lesson-bar .stage-now i {
+  font-style: normal;
+  color: var(--muted);
+}
+
+.lesson-bar .slide-count {
+  min-width: 52px;
+  text-align: center;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+#topbar .lesson-bar button:hover {
+  background: #fff;
+}
+
+#topbar .lesson-bar button:disabled {
+  opacity: 0.3;
+  cursor: default;
+}
+
+@media (max-width: 1500px) {
+  #topbar .lesson-bar .stage-now {
+    max-width: 150px;
+  }
+}
+
+.stages-pop {
+  width: min(420px, calc(100vw - 16px));
+  max-height: calc(100vh - 80px);
+  overflow-y: auto;
+}
+
+.stages-pop .stage-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  border-radius: 10px;
+}
+
+.stages-pop .stage-row.on {
+  background: var(--accent-soft);
+}
+
+.stages-pop .stage-row .wide {
+  flex: 1 1 200px;
+  height: auto;
+  min-height: 38px;
+  padding: 8px 10px;
+  text-align: left;
+  white-space: normal;
+}
+
+.stages-pop .stage-row.on .wide {
+  font-weight: 600;
+}
+
+.stages-pop .stage-slides {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 4px 8px;
+}
+
+.stages-pop .check {
+  margin-top: 6px;
+  padding: 10px;
+  border-top: 1px solid var(--panel-border);
+}
+
+#notes {
+  position: absolute;
+  z-index: 4;
+  display: flex;
+  flex-direction: column;
+  background: #fffdf5;
+}
+
+#notes[data-side='right'] {
+  top: 52px;
+  right: 56px;
+  bottom: 0;
+  width: var(--notes-right);
+  border-left: 1px solid var(--dock-line);
+}
+
+#notes[data-side='left'] {
+  top: 52px;
+  left: 56px;
+  bottom: 0;
+  width: var(--notes-left);
+  border-right: 1px solid var(--dock-line);
+}
+
+#notes[data-side='bottom'] {
+  left: 56px;
+  right: 56px;
+  bottom: 0;
+  height: var(--notes-bottom);
+  border-top: 1px solid var(--dock-line);
+}
+
+@media (max-width: 700px) {
+  #notes[data-side='bottom'] {
+    right: 0;
+    bottom: 52px;
+  }
+}
+
+.notes-head {
+  display: flex;
+  align-items: center;
+  padding: 6px 6px 2px 14px;
+}
+
+.notes-head b {
+  flex: 1;
+  min-width: 0;
+  font-size: 14px;
+}
+
+.notes-head button {
+  width: 30px;
+  height: 30px;
+  flex: none;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
+  display: grid;
+  place-items: center;
+}
+
+.notes-head button svg {
+  width: 18px;
+  height: 18px;
+}
+
+.notes-head button:hover {
+  background: #f3efe0;
+}
+
+.notes-head button.on {
+  color: var(--accent);
+}
+
+.notes-text {
+  flex: 1;
+  overflow-y: auto;
+  padding: 4px 14px 14px;
+  font-size: 16px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.notes-text.empty {
+  color: var(--muted);
+}
+
+.notes-grip {
+  position: absolute;
+  touch-action: none;
+  z-index: 1;
+}
+
+.notes-grip:hover,
+.notes-grip:active {
+  background: var(--accent);
+  opacity: 0.4;
+}
+
+[data-side='right'] .notes-grip {
+  left: -4px;
+  top: 0;
+  bottom: 0;
+  width: 8px;
+  cursor: ew-resize;
+}
+
+[data-side='left'] .notes-grip {
+  right: -4px;
+  top: 0;
+  bottom: 0;
+  width: 8px;
+  cursor: ew-resize;
+}
+
+[data-side='bottom'] .notes-grip {
+  left: 0;
+  right: 0;
+  top: -4px;
+  height: 8px;
+  cursor: ns-resize;
 }

@@ -6,6 +6,9 @@ export type Pic = { url: string; f: number }
 
 /** A picture's bytes → a data URL no larger than MAX_SIDE, and how much it was shrunk */
 export async function picture(data: Uint8Array): Promise<Pic> {
+  // a drawn formula: kept as it is (as a picture, so nothing in it can run), it stays sharp at any zoom
+  const head = new TextDecoder().decode(data.subarray(0, 300)).trimStart()
+  if (data.length < 500_000 && /^(<\?xml|<!--|<svg)/i.test(head)) return { url: `data:image/svg+xml,${encodeURIComponent(new TextDecoder().decode(data))}`, f: 1 }
   const bmp = await createImageBitmap(new Blob([data as BlobPart]))
   const f = Math.min(1, MAX_SIDE / Math.max(bmp.width, bmp.height))
   const cv = document.createElement('canvas')

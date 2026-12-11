@@ -21,14 +21,18 @@ import {
 import { MARKS, markFromDrag, type MarkKind } from './marks'
 import { SHAPES, buildShape, dragBox, type ShapeKind } from './shapes'
 import { DEFAULT_SHEET, drawPaper, pageBox, pagesOf, renderPaper, validSheet, type Sheet } from './paper'
+import { slidesOf, validLesson, type Lesson } from './stages'
 import { makePdf, type PdfPage } from './pdfwrite'
 import { applyCrop, cropFrame, isCropped, uncrop } from './crop'
 
-FabricObject.customProperties = ['id', 'locked', 'layer']
+// slide: the lesson slide it is on; fromLesson: came with the lesson file (the student leaves it alone, unless drag);
+// secret: the teacher shows it to the student with a click ('hidden' → 'open'); ed: the lesson editor's own fields, to save
+FabricObject.customProperties = ['id', 'locked', 'layer', 'slide', 'fromLesson', 'drag', 'secret', 'ed']
 
 export type Tool =
   | 'select'
   | 'lock'
+  | 'reveal'
   | 'hand'
   | 'pointer'
   | 'pen'
@@ -49,7 +53,11 @@ export type Op =
   | { op: 'sheet'; sheet: Sheet }
   | { op: 'bookmarks'; list: Bookmark[] }
   | { op: 'layers'; list: Layer[] }
-  | { op: 'sync'; objs: any[]; sheet?: Sheet; bookmarks?: Bookmark[]; layers?: Layer[] }
+  /** a lesson with slides opened (null: an ordinary board again); switching its slide */
+  | { op: 'lesson'; lesson: Lesson | null }
+  | { op: 'slide'; id: string }
+  | { op: 'free'; on: boolean }
+  | { op: 'sync'; objs: any[]; sheet?: Sheet; bookmarks?: Bookmark[]; layers?: Layer[]; lesson?: Lesson | null }
 
 /**
  * A layer: a named part of the board that sets what is above what (as in the lesson editor).
@@ -66,7 +74,7 @@ export const BASE_LAYER = 'L1'
 
 
 /** A remembered place on the board: what was in the middle of the screen, and the zoom */
-export type Bookmark = { id: string; name: string; x: number; y: number; z: number }
+export type Bookmark = { id: string; name: string; x: number; y: number; z: number; slide?: string }
 
 export interface TextStyle {
   fontSize: number
@@ -76,11 +84,22 @@ export interface TextStyle {
   fontFamily: string
 }
 
-type Obj = FabricObject & { id?: string; locked?: boolean; layer?: string; _pending?: boolean }
+type Obj = FabricObject & {
+  id?: string
+  locked?: boolean
+  layer?: string
+  slide?: string
+  fromLesson?: boolean
+  drag?: boolean
+  secret?: 'hidden' | 'open'
+  _pending?: boolean
+}
 type State = Record<string, any>
 type Change = { id: string; before: State | null; after: State | null }
+/** one undo step; `lesson`: it opened a file, in place of the lesson (or the board) there was */
+type Step = Change[] & { lesson?: { before: Lesson | null; after: Lesson | null } }
 
-const NOT_SYNCED_ON_MOD = ['type', 'version', 'src', 'path', 'objects', 'filters', 'crossOrigin', 'points']
+const NOT_SYNCED_ON_MOD = ['type', 'version', 'src', 'path', 'objects', 'filters', 'crossOrigin', 'points', 'layoutManager', 'clipPath']
 const DRAWING = new Set<Tool>(['pen', 'marker', 'eraser'])
 export const isMark = (t: string): t is MarkKind => t in MARKS
 export const isShape = (t: string): t is ShapeKind => t in SHAPES
@@ -145,6 +164,15 @@ export class Board {
   /** set by the page: the teacher sees layers hidden from the student (dimmed) */
   isTeacher = false
   onLayers: () => void = () => {}
+  /** the lesson opened on the board; every object then belongs to one of its slides, and one slide shows at a time */
+  lesson: Lesson | null = null
+  onLesson: () => void = () => {}
+  /** where each slide was left: the middle of the screen */
+  private views = new Map<string, { x: number; y: number }>()
+  /** the sheet there was before the lesson */
+  private freeSheet: Sheet | null = null
+  /** the slide the pen went down on: what it draws stays there, even if the slide changes meanwhile */
+  private pressSlide: string | null = null
   /** a short message for the person at this screen, without stopping them */
   onNotice: (text: string) => void = () => {}
   onSheet: () => void = () => {}
@@ -160,8 +188,8 @@ export class Board {
   private poly: { x: number; y: number }[] = []
   private beforePipette: Tool = 'pen'
   private known = new Map<string, State>() // last settled state of each object, for undo
-  private undoStack: Change[][] = []
-  private redoStack: Change[][] = []
+  private undoStack: Step[] = []
+  private redoStack: Step[] = []
   private batch: Change[] | null = null
   private clip: State[] = []
 
@@ -186,6 +214,7 @@ export class Board {
       const o = target as Obj
       o.id ??= newId()
       if (!this.applying && !o._pending) {
+        if (this.lesson) o.slide ??= this.pressSlide ?? this.lesson.slide
         o.layer ??= this.targetLayer()
         canvas.moveObjectTo(o, this.layerTopIndex(o.layer, o))
       }
@@ -226,15 +255,24 @@ export class Board {
         this.onOp({ op: 'mod', obj: state })
       } else this.commit(t)
     })
-    canvas.on('selection:created', () => this.onSelection())
-    canvas.on('selection:updated', () => this.onSelection())
+    const picked = () => {
+      const a = canvas.getActiveObject()
+      // the student's selection with the lesson's cards in it only moves
+      if (a instanceof ActiveSelection && this.theirsSelected) a.set({ hasControls: false, lockScalingX: true, lockScalingY: true, lockRotation: true })
+      this.onSelection()
+    }
+    canvas.on('selection:created', picked)
+    canvas.on('selection:updated', picked)
     canvas.on('selection:cleared', () => this.onSelection())
 
+    // before Fabric's own work, and after all of it: a stroke is made in between
+    canvas.on('mouse:down:before', () => (this.pressSlide = this.lesson?.slide ?? null))
     canvas.on('mouse:down', (e) => this.down(e))
     canvas.on('mouse:move', (e) => this.move(e))
     canvas.on('mouse:up', (e) => {
       this.up()
       this.pickPinned(e)
+      this.pressSlide = null
     })
     canvas.on('mouse:dblclick', () => {
       if (this.tool === 'polygon') this.finishPolygon()
@@ -279,7 +317,7 @@ export class Board {
     c.selection = t === 'select'
     c.defaultCursor =
       t === 'hand' ? 'grab' : t === 'select' ? 'default' : t === 'text' ? 'text' : t === 'pointer' ? POINTER_CURSOR : 'crosshair'
-    c.hoverCursor = t === 'select' ? 'move' : t === 'broom' || t === 'lock' ? 'pointer' : c.defaultCursor
+    c.hoverCursor = t === 'select' ? 'move' : t === 'broom' || t === 'lock' || t === 'reveal' ? 'pointer' : c.defaultCursor
     c.forEachObject((o) => this.interactivity(o))
     c.requestRenderAll()
     this.onToolChange(t)
@@ -338,7 +376,7 @@ export class Board {
   private restyle(fn: (o: FabricObject) => void | false) {
     const sel = this.canvas.getActiveObjects()
     if (!sel.length) return
-    const changed = sel.filter((o) => !(o as Obj).locked && fn(o) !== false)
+    const changed = sel.filter((o) => !this.fixed(o) && fn(o) !== false)
     if (!changed.length) return
     this.canvas.requestRenderAll()
     this.commit(...changed)
@@ -351,7 +389,7 @@ export class Board {
 
   private interactivity(o: FabricObject) {
     const L = this.layerOf(o as Obj)
-    const hidden = !!L && (this.hiddenForMe.has(L.id) || (!this.isTeacher && !!L.studentHidden))
+    const hidden = !this.shown(o as Obj)
     o.visible = !hidden
     // eraser strokes are holes, not things: they can't be picked, moved or swept away
     if (isCut(o)) {
@@ -363,6 +401,20 @@ export class Board {
     if (this.tool === 'lock') {
       o.selectable = false
       o.evented = !layerLocked
+      return
+    }
+    if (this.tool === 'reveal') {
+      o.selectable = false
+      o.evented = !hidden && !!(o as Obj).secret
+      return
+    }
+    // what came with the lesson: the student moves only what is marked so (✋ in the lesson editor)
+    if (this.theirs(o as Obj)) {
+      const drag = !!(o as Obj).drag && !(o as Obj).locked && !layerLocked && this.tool === 'select'
+      o.selectable = o.evented = drag
+      o.hoverCursor = drag ? 'grab' : null
+      o.set({ lockMovementX: !drag, lockMovementY: !drag, lockScalingX: true, lockScalingY: true, lockRotation: true, hasControls: false })
+      if (o instanceof IText) o.editable = false
       return
     }
     const pinned = !!(o as Obj).locked
@@ -385,10 +437,173 @@ export class Board {
     if (o instanceof IText) o.editable = !pinned
   }
 
+  /** Does the object show on my screen now */
+  private shown(o: Obj) {
+    if (this.lesson && !o._pending && o.slide !== this.lesson.slide) return false
+    if (!this.isTeacher && o.secret === 'hidden') return false
+    const L = this.layerOf(o)
+    return !L || !(this.hiddenForMe.has(L.id) || (!this.isTeacher && !!L.studentHidden))
+  }
+
+  /** Came with the lesson, and I am the student: not mine to change */
+  private theirs(o: FabricObject) {
+    return !this.isTeacher && !!(o as Obj).fromLesson
+  }
+
+  private fixed(o: FabricObject) {
+    return !!(o as Obj).locked || this.theirs(o)
+  }
+
+  get theirsSelected() {
+    return this.canvas.getActiveObjects().some((o) => this.theirs(o))
+  }
+
+  /** Shows a hidden object to the student, or hides it again */
+  private toggleSecret(o: Obj) {
+    if (!this.isTeacher || !o.secret) return
+    o.secret = o.secret === 'hidden' ? 'open' : 'hidden'
+    this.commit(o)
+    this.canvas.requestRenderAll()
+    this.onNotice(o.secret === 'open' ? 'Открыто: ученик это видит' : 'Снова скрыто от ученика')
+  }
+
+  // ---------- the lesson's slides ----------
+
+  /** Starts a lesson on the board, or ends it (null) */
+  private setLesson(lesson: Lesson | null) {
+    const was = this.lesson
+    this.letGo()
+    this.lesson = lesson
+    this.views.clear()
+    if (!was && lesson) this.freeSheet = this.sheet
+    this.onLesson() // the bar and the notes take their room on the screen first
+    if (lesson) this.showSlide()
+    else {
+      if (was && this.freeSheet) this.setSheet(this.freeSheet, false)
+      this.canvas.forEachObject((o) => this.interactivity(o))
+      this.canvas.requestRenderAll()
+    }
+    this.onHistory()
+  }
+
+  /** Finishes whatever is being done with the mouse or the keyboard */
+  private letGo() {
+    if (this.cropping) this.finishCrop(false)
+    this.cancelPolygon()
+    if (this.canvas._currentTransform) this.canvas.endCurrentTransform()
+    this.canvas.discardActiveObject()
+  }
+
+  /** The current slide: its ruling, its objects */
+  private showSlide() {
+    const cur = slidesOf(this.lesson).find((s) => s.id === this.lesson!.slide)
+    if (cur) this.setSheet(cur.sheet, false)
+    this.canvas.forEachObject((o) => this.interactivity(o))
+    this.canvas.requestRenderAll()
+  }
+
+  /** Turns to a slide: at the same zoom, where it was left (a new one: from its top) */
+  goSlide(id: string, send = true) {
+    const L = this.lesson
+    if (!L || L.slide === id || !slidesOf(L).some((s) => s.id === id)) return
+    this.letGo()
+    const c = this.viewCenter()
+    this.views.set(L.slide, { x: c.x, y: c.y })
+    L.slide = id
+    if (send) this.onOp({ op: 'slide', id })
+    this.showSlide()
+    const at = this.views.get(id)
+    if (at) this.lookAt(at.x, at.y, this.canvas.getZoom())
+    else this.slideTop(this.canvas.getZoom())
+    this.onLesson()
+    this.onHistory()
+    this.onSelection()
+  }
+
+  /** May the student turn the slides too */
+  setFree(on: boolean, send = true) {
+    if (!this.lesson) return
+    this.lesson.free = on
+    if (send) this.onOp({ op: 'free', on })
+    this.onLesson()
+  }
+
+  /** The zoom at which a whole slide is on the screen */
+  fitZoom() {
+    const { w, h } = this.slideBox()
+    return clampZoom(Math.min((this.canvas.width - 24) / w, (this.canvas.height - 24) / h))
+  }
+
+  private slideBox() {
+    const k = this.lesson?.scale ?? 1
+    return { w: 1600 * k, h: 900 * k }
+  }
+
+  /** The slide at the top of the screen, in the middle of its width */
+  slideTop(zoom: number) {
+    const c = this.canvas
+    const { w } = this.slideBox()
+    const x = w * zoom > c.width ? (c.width / 2 - 12) / zoom : w / 2
+    this.lookAt(x, (c.height / 2 - 12) / zoom, zoom)
+  }
+
+  /** Runs fn (at once, nothing waited for) as if another slide were on */
+  private asSlide<T>(id: string | null, fn: () => T): T {
+    const L = this.lesson
+    if (!L || !id || id === L.slide) return fn()
+    const cur = L.slide
+    const sheet = this.sheet
+    const see = () => this.canvas.forEachObject((o) => (o.visible = this.shown(o as Obj)))
+    L.slide = id
+    this.sheet = validSheet({ ...sheet, ...slidesOf(L).find((s) => s.id === id)?.sheet })
+    see()
+    try {
+      return fn()
+    } finally {
+      L.slide = cur
+      this.sheet = sheet
+      see()
+    }
+  }
+
+  /** The lesson of the other side, on meeting (or meeting again) */
+  private adoptLesson(theirs: Lesson, layers: Layer[]) {
+    if (this.lesson?.id === theirs.id) {
+      this.goSlide(theirs.slide, false)
+      return this.setFree(theirs.free, false)
+    }
+    if (layers.length) {
+      this.layers = layers
+      this.activeLayer = ([...layers].reverse().find((l) => this.editable(l)) ?? layers.at(-1)!).id
+    }
+    this.setLesson(theirs)
+    // what was drawn before: the teacher's goes onto the slide shown, the student's old board makes way
+    const ids = new Set(slidesOf(theirs).map((s) => s.id))
+    const old = (this.canvas.getObjects() as Obj[]).filter((o) => !o._pending && !ids.has(o.slide!))
+    if (this.isTeacher) {
+      for (const o of old) {
+        o.slide = theirs.slide
+        o.layer = this.activeLayer
+        this.known.set(o.id!, this.serialize(o))
+        this.onOp({ op: 'mod', obj: this.serialize(o) })
+      }
+    } else {
+      this.applying = true
+      this.canvas.remove(...old)
+      this.applying = false
+      for (const o of old) this.known.delete(o.id!)
+    }
+    this.undoStack = []
+    this.redoStack = []
+    this.layersChanged(false)
+    this.slideTop(this.fitZoom())
+    this.onHistory()
+  }
+
   /** A click (not a drag) on a pinned object with the arrow picks it, alone */
   private pickPinned(e: { target?: FabricObject; isClick?: boolean; e: Event }) {
     const o = e.target as Obj | undefined
-    if (this.tool !== 'select' || !e.isClick || !o?.locked || !o.evented || (e.e as MouseEvent).shiftKey) return
+    if (this.tool !== 'select' || !e.isClick || !o?.locked || !o.evented || this.theirs(o) || (e.e as MouseEvent).shiftKey) return
     this.canvas.setActiveObject(o)
     this.canvas.requestRenderAll()
   }
@@ -534,7 +749,7 @@ export class Board {
 
   /** Moves the selected objects to the top of a layer */
   moveSelectionToLayer(id: string) {
-    const objs = this.canvas.getActiveObjects() as Obj[]
+    const objs = (this.canvas.getActiveObjects() as Obj[]).filter((o) => !this.theirs(o))
     if (!objs.length) return
     this.canvas.discardActiveObject()
     for (const o of objs) o.layer = id
@@ -553,7 +768,17 @@ export class Board {
    * canvas first, so the strokes cut through that layer only and not the layers below.
    * The teacher sees layers hidden from the student dimmed.
    */
-  private renderLayers(ctx: CanvasRenderingContext2D, objects: FabricObject[], plain: (ctx: CanvasRenderingContext2D, o: FabricObject[]) => void) {
+  private renderLayers(ctx: CanvasRenderingContext2D, objects: FabricObject[], whole: (ctx: CanvasRenderingContext2D, o: FabricObject[]) => void) {
+    // an object still hidden from the student is pale on the teacher's screen
+    const plain = (cx: CanvasRenderingContext2D, objs: FabricObject[]) => {
+      if (!this.isTeacher || !objs.some((o) => (o as Obj).secret === 'hidden')) return whole(cx, objs)
+      for (const o of objs) {
+        const alpha = cx.globalAlpha
+        if ((o as Obj).secret === 'hidden') cx.globalAlpha = alpha * 0.35
+        whole(cx, [o])
+        cx.globalAlpha = alpha
+      }
+    }
     const runs: { layer: string; objs: FabricObject[] }[] = []
     for (const o of objects) {
       const l = (o as Obj).layer ?? BASE_LAYER
@@ -586,15 +811,18 @@ export class Board {
 
   /** In the pin tool, outline every object: red — pinned, blue — free. */
   private drawLockMarks(ctx: CanvasRenderingContext2D) {
-    if (this.tool !== 'lock') return
+    if (this.tool !== 'lock' && this.tool !== 'reveal') return
     const v = this.canvas.viewportTransform
     ctx.save()
     ctx.transform(v[0], v[1], v[2], v[3], v[4], v[5])
     ctx.setLineDash([6 / v[0], 4 / v[0]])
     ctx.lineWidth = 1.5 / v[0]
     for (const o of this.canvas.getObjects() as Obj[]) {
-      if (isCut(o)) continue
-      ctx.strokeStyle = o.locked ? '#dc2626' : 'rgba(37, 99, 235, 0.35)'
+      if (isCut(o) || !o.visible) continue
+      if (this.tool === 'reveal') {
+        if (!o.secret) continue
+        ctx.strokeStyle = o.secret === 'hidden' ? '#ea580c' : '#16a34a'
+      } else ctx.strokeStyle = o.locked ? '#dc2626' : 'rgba(37, 99, 235, 0.35)'
       const pts = o.getCoords()
       ctx.beginPath()
       pts.forEach((p, i) => (i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)))
@@ -637,6 +865,9 @@ export class Board {
         return
       case 'lock':
         if (e.target && this.isTeacher) this.toggleLock(e.target as Obj)
+        return
+      case 'reveal':
+        if (e.target) this.toggleSecret(e.target as Obj)
         return
       case 'pipette':
         this.onPipette(this.colorAt(e.viewportPoint.x, e.viewportPoint.y))
@@ -871,17 +1102,36 @@ export class Board {
     }
   }
 
+  /**
+   * The step to undo or redo next. In a lesson: the last one on the slide shown (steps on other slides
+   * wait there). A step that opened a file only goes when nothing done after it is left.
+   */
+  private next(stack: Step[]) {
+    const top = stack.length - 1
+    if (!this.lesson) return top
+    const ids = new Set(slidesOf(this.lesson).map((s) => s.id))
+    for (let i = top; i >= 0; i--) {
+      const step = stack[i]
+      const on = (step[0]?.after ?? step[0]?.before)?.slide
+      if (step.lesson || !ids.has(on)) return i === top ? i : -1
+      if (on === this.lesson.slide) return i
+    }
+    return -1
+  }
+
   get canUndo() {
-    return this.undoStack.length > 0
+    return this.next(this.undoStack) >= 0
   }
   get canRedo() {
-    return this.redoStack.length > 0
+    return this.next(this.redoStack) >= 0
   }
 
   async undo() {
-    const step = this.undoStack.pop()
-    if (!step) return
+    const i = this.next(this.undoStack)
+    if (i < 0) return
+    const [step] = this.undoStack.splice(i, 1)
     this.canvas.discardActiveObject()
+    if (step.lesson) this.backToLesson(step.lesson.before)
     // one change per object in a step (squash), so the order is free: forward keeps what was above what
     for (const ch of step) await this.put(ch.id, ch.before)
     this.reviveLayers()
@@ -890,13 +1140,23 @@ export class Board {
   }
 
   async redo() {
-    const step = this.redoStack.pop()
-    if (!step) return
+    const i = this.next(this.redoStack)
+    if (i < 0) return
+    const [step] = this.redoStack.splice(i, 1)
     this.canvas.discardActiveObject()
+    if (step.lesson) this.backToLesson(step.lesson.after)
     for (const ch of step) await this.put(ch.id, ch.after)
     this.reviveLayers()
     this.undoStack.push(step)
     this.onHistory()
+  }
+
+  /** Undo and redo of opening a file */
+  private backToLesson(lesson: Lesson | null) {
+    const l = lesson && structuredClone(lesson)
+    this.onOp({ op: 'lesson', lesson: l })
+    this.setLesson(l)
+    if (l) this.slideTop(this.fitZoom())
   }
 
   /** Brings an object to a state (null = gone) here and for everyone, without recording it. */
@@ -942,7 +1202,7 @@ export class Board {
   }
 
   deleteSelection() {
-    const objs = this.canvas.getActiveObjects().filter((o) => !(o as Obj).locked)
+    const objs = this.canvas.getActiveObjects().filter((o) => !this.fixed(o))
     if (!objs.length) return void (this.pinnedSelected && this.onNotice('Закреплённое не удаляется: сначала открепите'))
     this.canvas.discardActiveObject()
     this.tx(() => this.canvas.remove(...objs))
@@ -966,7 +1226,8 @@ export class Board {
     const target = this.targetLayer()
     const fresh = states.map((s) => {
       const l = this.layers.find((x) => x.id === s.layer)
-      return { ...s, id: newId(), locked: false, layer: l && this.editable(l) ? l.id : target, left: s.left + 24, top: s.top + 24 }
+      const plain = this.isTeacher ? {} : { fromLesson: false, drag: false, secret: undefined } // the student's copy is the student's
+      return { ...s, ...plain, slide: this.lesson?.slide, id: newId(), locked: false, layer: l && this.editable(l) ? l.id : target, left: s.left + 24, top: s.top + 24 }
     })
     this.clip = fresh // pasting again steps further
     const objs = await util.enlivenObjects<FabricObject>(fresh)
@@ -1006,7 +1267,7 @@ export class Board {
   flip() {
     const c = this.canvas
     const objs = c.getActiveObjects()
-    if (!objs.length) return
+    if (!objs.length || this.theirsSelected) return
     const cx = c.getActiveObject()!.getCenterPoint().x
     c.discardActiveObject() // back to board coordinates
     for (const o of objs) {
@@ -1030,7 +1291,7 @@ export class Board {
   group() {
     const c = this.canvas
     const objs = c.getActiveObjects()
-    if (objs.length < 2) return
+    if (objs.length < 2 || this.theirsSelected) return
     c.discardActiveObject()
     const ordered = c.getObjects().filter((o) => objs.includes(o))
     let g!: Group
@@ -1038,6 +1299,9 @@ export class Board {
       c.remove(...ordered)
       g = new Group(ordered)
       ;(g as Obj).layer = (ordered.at(-1) as Obj).layer
+      const all = ordered as Obj[]
+      if (all.some((o) => o.fromLesson)) Object.assign(g, { fromLesson: true, drag: all.every((o) => o.drag) })
+      if (all.some((o) => o.secret)) (g as Obj).secret = all.some((o) => o.secret === 'hidden') ? 'hidden' : 'open'
       c.add(g)
     })
     this.reselect([g])
@@ -1046,12 +1310,14 @@ export class Board {
   ungroup() {
     const c = this.canvas
     const g = c.getActiveObject()
-    if (!(g instanceof Group) || g instanceof ActiveSelection) return
+    if (!(g instanceof Group) || g instanceof ActiveSelection || this.theirs(g)) return
     c.discardActiveObject()
     let objs: FabricObject[] = []
     this.tx(() => {
       c.remove(g)
       objs = g.removeAll()
+      const { slide, layer, fromLesson, drag, secret } = g as Obj
+      for (const o of objs) Object.assign(o, { slide, layer, fromLesson, drag, secret })
       c.add(...objs)
     })
     this.reselect(objs)
@@ -1080,7 +1346,8 @@ export class Board {
   }
 
   clear() {
-    const objs = this.canvas.getObjects()
+    // in a lesson: this slide; the student: not what came with the lesson
+    const objs = this.canvas.getObjects().filter((o) => !this.lesson || ((o as Obj).slide === this.lesson.slide && !this.theirs(o)))
     if (!objs.length) return
     this.canvas.discardActiveObject()
     this.tx(() => this.canvas.remove(...objs))
@@ -1089,7 +1356,7 @@ export class Board {
   /** PNG of everything on the board, on the current ruling */
   async exportPng(): Promise<Blob | null> {
     const c = this.canvas
-    const objs = c.getObjects()
+    const objs = c.getObjects().filter((o) => o.visible)
     if (!objs.length) return null
     const pad = 40
     let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity
@@ -1109,7 +1376,7 @@ export class Board {
     out.width = Math.round(w * scale)
     out.height = Math.round(h * scale)
     const ctx = out.getContext('2d')!
-    ctx.fillStyle = '#fff'
+    ctx.fillStyle = this.sheet.bg || '#fff'
     ctx.fillRect(0, 0, out.width, out.height)
     renderPaper(ctx, out.width, out.height, this.sheet, [scale, 0, 0, scale, -x0 * scale, -y0 * scale], scale)
     // the board on its own canvas, so the eraser's holes stay transparent
@@ -1132,15 +1399,15 @@ export class Board {
 
   /** PDF of every page with something on it, each on its own sheet of the chosen size */
   async exportPdf(onProgress?: (done: number, total: number) => void): Promise<Blob | null> {
-    const pages = this.pagesWithContent()
+    // a lesson: every slide's pages, one slide after another
+    const slides: (string | null)[] = this.lesson ? slidesOf(this.lesson).map((s) => s.id) : [null]
+    const pages = slides.flatMap((id) => this.asSlide(id, () => this.pagesWithContent()).map(([i, j]) => [i, j, id] as const))
     if (!pages.length) return null
     const c = this.canvas
     const { w, h, mmW, mmH } = pageBox(this.sheet)
     const scale = Math.min(2, 2400 / Math.max(w, h)) // ~190 dpi on A4
     const out: PdfPage[] = []
-    const v = c.viewportTransform
-    const z = v[0]
-    for (const [i, j] of pages) {
+    for (const [i, j, id] of pages) {
       onProgress?.(out.length + 1, pages.length)
       const x0 = i * w
       const y0 = j * h
@@ -1148,17 +1415,21 @@ export class Board {
       cv.width = Math.round(w * scale)
       cv.height = Math.round(h * scale)
       const ctx = cv.getContext('2d')!
-      ctx.fillStyle = '#fff'
-      ctx.fillRect(0, 0, cv.width, cv.height)
-      renderPaper(ctx, cv.width, cv.height, this.sheet, [scale, 0, 0, scale, -x0 * scale, -y0 * scale], scale, true) // whole cells on every page
-      const shot = c.toCanvasElement(scale / z, {
-        left: x0 * z + v[4],
-        top: y0 * z + v[5],
-        width: w * z,
-        height: h * z,
-        filter: (o) => !(o as Obj)._pending,
+      this.asSlide(id, () => {
+        ctx.fillStyle = this.sheet.bg || '#fff'
+        ctx.fillRect(0, 0, cv.width, cv.height)
+        renderPaper(ctx, cv.width, cv.height, this.sheet, [scale, 0, 0, scale, -x0 * scale, -y0 * scale], scale, true) // whole cells on every page
+        const v = c.viewportTransform
+        const z = v[0]
+        const shot = c.toCanvasElement(scale / z, {
+          left: x0 * z + v[4],
+          top: y0 * z + v[5],
+          width: w * z,
+          height: h * z,
+          filter: (o) => !(o as Obj)._pending,
+        })
+        ctx.drawImage(shot, 0, 0, cv.width, cv.height)
       })
-      ctx.drawImage(shot, 0, 0, cv.width, cv.height)
       const blob = await new Promise<Blob | null>((r) => cv.toBlob(r, 'image/jpeg', 0.9))
       if (!blob) continue
       out.push({ jpeg: new Uint8Array(await blob.arrayBuffer()), width: cv.width, height: cv.height, mmW, mmH })
@@ -1206,7 +1477,7 @@ export class Board {
    * (added on top of mine). Objects without a layer go to the current one. One undo brings back what
    * was here before. Shows the first page. Returns how many objects came in.
    */
-  async replaceWith(json: Record<string, unknown>[], layers: Layer[] = []): Promise<number> {
+  async replaceWith(json: Record<string, unknown>[], layers: Layer[] = [], lesson: Lesson | null = null): Promise<number> {
     const c = this.canvas
     const objs = (await util.enlivenObjects<FabricObject>(json)) as Obj[]
     // group frames were measured with the other app's fonts: fit each group to what it holds now
@@ -1224,6 +1495,10 @@ export class Board {
     if (!list.some(drawable)) list = [...list, { id: 'L' + newId(), name: list.length ? 'Мои записи' : 'Слой 1' }]
     c.discardActiveObject()
     const old = c.getObjects()
+    const before = this.lesson && structuredClone(this.lesson)
+    const steps = this.undoStack.length
+    if (lesson || before) this.onOp({ op: 'lesson', lesson })
+    this.setLesson(lesson)
     this.tx(() => {
       if (old.length) c.remove(...old)
       this.layers = list
@@ -1236,8 +1511,14 @@ export class Board {
         c.add(o)
       }
     })
+    if (lesson || before) {
+      if (this.undoStack.length > steps) this.undoStack.at(-1)!.lesson = { before, after: lesson && structuredClone(lesson) }
+      else this.undoStack = [] // both empty: no step to hang it on
+    }
+    this.onHistory()
     this.setTool('select')
-    this.goToPage(0, 0)
+    if (lesson) this.slideTop(clampZoom(this.fitZoom() * (lesson.zoom ?? 1)))
+    else this.goToPage(0, 0)
     return objs.length
   }
 
@@ -1269,7 +1550,7 @@ export class Board {
   }
 
   get canCrop() {
-    return !this.cropping && this.canvas.getActiveObject() instanceof FabricImage && !this.pinnedSelected
+    return !this.cropping && this.canvas.getActiveObject() instanceof FabricImage && !this.pinnedSelected && !this.theirsSelected
   }
 
   get canUncrop() {
@@ -1325,7 +1606,7 @@ export class Board {
 
   addBookmark(name: string) {
     const c = this.viewCenter()
-    this.bookmarks.push({ id: newId(), name, x: c.x, y: c.y, z: this.canvas.getZoom() })
+    this.bookmarks.push({ id: newId(), name, x: c.x, y: c.y, z: this.canvas.getZoom(), ...(this.lesson ? { slide: this.lesson.slide } : {}) })
     this.bookmarksChanged()
   }
 
@@ -1335,6 +1616,7 @@ export class Board {
   }
 
   goTo(b: Bookmark) {
+    if (b.slide && this.isTeacher) this.goSlide(b.slide)
     this.lookAt(b.x, b.y, Math.min(5, Math.max(0.2, b.z)))
   }
 
@@ -1352,7 +1634,7 @@ export class Board {
   contents(skipLayers = new Set<string>()) {
     const { w, h } = pageBox(this.sheet)
     return (this.canvas.getObjects() as Obj[])
-      .filter((o) => !o._pending && !skipLayers.has(o.layer ?? BASE_LAYER))
+      .filter((o) => !o._pending && !skipLayers.has(o.layer ?? BASE_LAYER) && (this.isTeacher || o.secret !== 'hidden'))
       .map((o) => {
         const r = o.getBoundingRect()
         const page: [number, number] = [Math.floor((r.left + r.width / 2) / w), Math.floor((r.top + r.height / 2) / h)]
@@ -1403,11 +1685,14 @@ export class Board {
       sheet: this.sheet,
       bookmarks: this.bookmarks,
       layers: this.layers,
+      lesson: this.lesson,
     }
   }
 
   setSheet(patch: Partial<Sheet>, send = true) {
     this.sheet = validSheet({ ...this.sheet, ...patch })
+    const cur = slidesOf(this.lesson).find((s) => s.id === this.lesson!.slide)
+    if (cur) cur.sheet = slideSheet(this.sheet) // each slide keeps its own ruling
     this.updateView()
     this.onSheet()
     if (send) this.onOp({ op: 'sheet', sheet: this.sheet })
@@ -1416,6 +1701,14 @@ export class Board {
   async apply(op: Op): Promise<void> {
     const c = this.canvas
     if (op.op === 'sheet') return this.setSheet(op.sheet, false)
+    if (op.op === 'lesson') {
+      const lesson = op.lesson && validLesson(op.lesson)
+      this.setLesson(lesson)
+      if (lesson) this.slideTop(this.fitZoom())
+      return
+    }
+    if (op.op === 'slide') return this.goSlide(op.id, false)
+    if (op.op === 'free') return this.setFree(!!op.on, false)
     if (op.op === 'layers') {
       const list = validLayers(op.list)
       if (!list.length) return
@@ -1460,7 +1753,10 @@ export class Board {
       this.known.set(op.obj.id, { ...(this.known.get(op.obj.id) ?? {}), ...op.obj })
     } else {
       if (op.op === 'sync' && op.sheet) this.setSheet(op.sheet, false)
-      if (op.op === 'sync' && op.layers) {
+      const lesson = op.op === 'sync' && op.lesson && validLesson(op.lesson)
+      // the teacher's lesson stands; without one (say, the page was reloaded) it comes back from the student
+      if (lesson && !(this.isTeacher && this.lesson)) this.adoptLesson(lesson, validLayers((op as { layers?: Layer[] }).layers))
+      else if (op.op === 'sync' && op.layers && !(this.isTeacher && this.lesson && !op.lesson)) {
         // both sides may have made layers before meeting: keep mine, add theirs on top
         const have = new Set(this.layers.map((l) => l.id))
         const add = validLayers(op.layers).filter((l) => !have.has(l.id))
@@ -1476,7 +1772,8 @@ export class Board {
         }
       }
       const list = op.op === 'add' ? [op.obj] : op.objs
-      const fresh = list.filter((x) => x?.id && !this.find(x.id))
+      const slides = op.op === 'sync' && this.lesson ? new Set(slidesOf(this.lesson).map((s) => s.id)) : null
+      const fresh = list.filter((x) => x?.id && !this.find(x.id) && (!slides || slides.has(x.slide)))
       if (!fresh.length) return
       const objs = await util.enlivenObjects<FabricObject>(fresh)
       this.applying = true
@@ -1534,11 +1831,12 @@ export class Board {
 
   /** Back to the start of the board: its top-left corner at 100% */
   home() {
+    if (this.lesson) return this.slideTop(this.fitZoom())
     this.canvas.setViewportTransform([1, 0, 0, 1, 0, 0])
     this.updateView()
   }
 
-  private resize() {
+  resize() {
     this.canvas.setDimensions({ width: this.wrap.clientWidth, height: this.wrap.clientHeight })
     this.updateView()
   }
@@ -1552,6 +1850,15 @@ export class Board {
 const POINTER_CURSOR = `url("data:image/svg+xml,${encodeURIComponent(
   '<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20"><circle cx="10" cy="10" r="6" fill="#ef4444" fill-opacity=".85" stroke="#fff" stroke-width="2"/></svg>',
 )}") 10 10, crosshair`
+
+function clampZoom(z: number) {
+  return Math.min(5, Math.max(0.2, z))
+}
+
+/** The part of the sheet that is a slide's own */
+function slideSheet({ paper, color, unit, bg }: Sheet): Partial<Sheet> {
+  return { paper, color, unit, bg }
+}
 
 function validLayers(list: unknown): Layer[] {
   if (!Array.isArray(list)) return []

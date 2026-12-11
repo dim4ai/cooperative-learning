@@ -5,6 +5,13 @@ const svg = (body: string) =>
 
 export const icons = {
   select: svg('<path d="M6 3l12 9-5.5 1.2L15 19l-2.4 1.1-2.5-5.8L6 18z"/>'),
+  prev: svg('<path d="M14.5 5l-7 7 7 7"/>'),
+  next: svg('<path d="M9.5 5l7 7-7 7"/>'),
+  notes: svg('<path d="M5 4h14v12l-4 4H5z"/><path d="M15 20v-4h4M8.5 8.5h7M8.5 12h7"/>'),
+  reveal: svg('<rect x="3.5" y="3.5" width="17" height="17" rx="2" stroke-dasharray="3 2.6"/><path d="M6.5 12c3-4.6 8-4.6 11 0-3 4.6-8 4.6-11 0z"/><circle cx="12" cy="12" r="1.6" fill="currentColor" stroke="none"/>'),
+  dockLeft: svg('<rect x="3.5" y="5" width="17" height="14" rx="2"/><path d="M9.5 5v14"/>'),
+  dockRight: svg('<rect x="3.5" y="5" width="17" height="14" rx="2"/><path d="M14.5 5v14"/>'),
+  dockBottom: svg('<rect x="3.5" y="5" width="17" height="14" rx="2"/><path d="M3.5 14h17"/>'),
   hand: svg('<path d="M8 12V6.5a1.5 1.5 0 013 0V11m0-5.5V4.5a1.5 1.5 0 013 0V11m0-4.5a1.5 1.5 0 013 0V14a6 6 0 01-6 6h-1a6 6 0 01-5-2.7L3.6 14a1.5 1.5 0 012.5-1.7L8 14.5"/>'),
   pen: svg('<path d="M4 20l1-4L16.5 4.5a2.1 2.1 0 013 3L8 19z"/><path d="M14.5 6.5l3 3"/>'),
   marker: svg('<path d="M9 15l-2.5 2.5V20h4l2.5-2.5"/><path d="M9 15l7.5-10.5a2 2 0 013 2L13 17.5z"/><path d="M4 21h16" opacity=".5"/>'),

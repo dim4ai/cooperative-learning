@@ -16,9 +16,13 @@ export interface Sheet {
   landscape: boolean
   borders: boolean
   borderColor: string
+  /** a slide's ruling, the size it has in the lesson editor: board units per slide pixel (0: the board's own ruling) */
+  unit: number
+  /** background colour; '' — white */
+  bg: string
 }
 
-export const DEFAULT_SHEET: Sheet = { paper: 'grid-m', color: '#aebfd2', weight: 1, page: 'A4', landscape: false, borders: false, borderColor: '#ea580c' }
+export const DEFAULT_SHEET: Sheet = { paper: 'grid-m', color: '#aebfd2', weight: 1, page: 'A4', landscape: false, borders: false, borderColor: '#ea580c', unit: 0, bg: '' }
 
 export const PAPERS: { value: Paper; label: string }[] = [
   { value: 'grid-m', label: 'Клетка' },
@@ -81,6 +85,8 @@ export function validSheet(s: Partial<Sheet> | undefined): Sheet {
     landscape: !!s.landscape,
     borders: !!s.borders,
     borderColor: BORDER_COLORS.some((c) => c.value === s.borderColor) ? s.borderColor! : d.borderColor,
+    unit: typeof s.unit === 'number' && s.unit > 0.05 && s.unit < 10 ? s.unit : 0,
+    bg: typeof s.bg === 'string' && /^#[0-9a-f]{6}$/i.test(s.bg) ? s.bg : '',
   }
 }
 
@@ -105,6 +111,29 @@ const RULINGS: Record<Exclude<Paper, 'none'>, Ruling> = {
   dots: { dots: 24 },
 }
 
+/** The same rulings as the lesson editor draws them (client-editor/src/slides/paper.ts), in slide pixels */
+const SLIDE_RULINGS: Record<Exclude<Paper, 'none'>, Ruling> = {
+  'grid-s': { grid: 20 },
+  'grid-m': { grid: 40 },
+  'grid-l': { grid: 80 },
+  'lines-s': { period: 30, rows: [[15, 1]] },
+  'lines-m': { period: 50, rows: [[25, 1]] },
+  'lines-l': { period: 80, rows: [[40, 1]] },
+  propis: { period: 60, rows: [[30, 1], [50, 0.5], [70, 1]], slant: { angle: 65, step: 28, alpha: 0.45 } },
+  calligraphy: { period: 80, rows: [[40, 0.6], [60, 1], [90, 1], [110, 0.6]], slant: { angle: 55, step: 56, alpha: 0.35 } },
+  dots: { dots: 40 },
+}
+
+function scaled(r: Ruling, k: number): Ruling {
+  return {
+    ...(r.grid ? { grid: r.grid * k } : {}),
+    ...(r.dots ? { dots: r.dots * k } : {}),
+    ...(r.period ? { period: r.period * k } : {}),
+    ...(r.rows ? { rows: r.rows.map(([y, a]): [number, number] => [y * k, a]) } : {}),
+    ...(r.slant ? { slant: { ...r.slant, step: r.slant.step * k } } : {}),
+  }
+}
+
 /** Draws the sheet for viewport transform v onto a canvas element the size of the board. */
 export function drawPaper(cv: HTMLCanvasElement, sheet: Sheet, v: number[]) {
   const dpr = window.devicePixelRatio || 1
@@ -118,6 +147,10 @@ export function drawPaper(cv: HTMLCanvasElement, sheet: Sheet, v: number[]) {
   ctx.setTransform(1, 0, 0, 1, 0, 0)
   ctx.clearRect(0, 0, cv.width, cv.height)
   ctx.scale(dpr, dpr)
+  if (sheet.bg) {
+    ctx.fillStyle = sheet.bg
+    ctx.fillRect(0, 0, W, H)
+  }
   renderPaper(ctx, W, H, sheet, v)
   if (sheet.borders) renderBorders(ctx, W, H, sheet, v)
 }
@@ -141,10 +174,10 @@ export function renderPaper(
   aligned = sheet.borders,
 ) {
   if (sheet.paper === 'none') return
-  const r = RULINGS[sheet.paper]
+  const r = sheet.unit ? scaled(SLIDE_RULINGS[sheet.paper], sheet.unit) : RULINGS[sheet.paper]
   const z = v[0]
   const view: Box = { x0: -v[4] / z, y0: -v[5] / z, x1: -v[4] / z + W / z, y1: -v[5] / z + H / z }
-  drawRuling(ctx, r, sheet, z, view, sheet.weight * lineScale, aligned ? fitted(r, sheet) : plainSteps(r))
+  drawRuling(ctx, r, sheet, z, view, sheet.weight * lineScale, aligned && !sheet.unit ? fitted(r, sheet) : plainSteps(r))
   ctx.globalAlpha = 1
 }
 

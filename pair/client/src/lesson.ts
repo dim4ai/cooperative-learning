@@ -1,15 +1,15 @@
 // Opening our lesson file (*.colesson, LESSON_FORMAT.md): a zip with `mimetype`, lesson.json and media/.
-// For a lesson for two, the slides of every stage, in order, become the board's pages: one slide at
-// the top of each page, as wide as the page, with room below to write. Slide layers become board
-// layers (merged by name), pinned objects are locked, objects hidden from the student go to a layer
-// hidden from the student.
+// The stages and their slides stay as they are: each slide becomes a board of its own (stages.ts), at the
+// top of its page and as wide as the page. Slide layers become board layers (merged by name), pinned
+// objects are locked; what is hidden from the student keeps its flag and is opened by the teacher one by one.
 //
-// Saving the board (writeLesson): every board page with something on it becomes a slide of that page's
-// shape (1600 wide), which remembers its place (`page: [column, row]`); the sheet and bookmarks go to
-// `pair`. Opened again here, the board comes back as it was; the lesson editor shows the slides.
+// Saving (writeLesson): a lesson goes back into its stages and slides, with what was written on them.
+// An ordinary board: every page with something on it becomes a slide of that page's shape (1600 wide),
+// which remembers its place (`page: [column, row]`). The sheet and bookmarks go to `pair`.
 import { strFromU8, strToU8, unzipSync, zipSync, type Zippable } from 'fflate'
 import { picture, placeJson, shrinkImage, type Pic } from './pictures'
 import type { Bookmark, Layer } from './board'
+import { slidesOf, type Block, type Lesson, type Stage } from './stages'
 import type { Sheet } from './paper'
 
 const LESSON_MIME = 'application/vnd.colearn.lesson+zip'
@@ -22,7 +22,11 @@ export function isLesson(bytes: Uint8Array): boolean {
 }
 
 type Json = Record<string, unknown>
-type SlideLayer = { id: string; name?: string; locked?: boolean; studentHidden?: boolean }
+type SlideLayer = { id: string; name?: string; locked?: boolean; studentHidden?: boolean; studentDraggable?: boolean }
+
+/** The lesson editor's recipes (how to redraw a mark, the cells of a table…): no use here, kept in `ed` for saving */
+const EDITOR_ONLY = ['mark', 'name', 'formula', 'vertexLabels', 'table', 'triKind', 'rich']
+const OURS = ['uid', 'mediaName', 'pinned', 'studentHidden', 'studentDraggable', 'layer', 'id', 'z', 'slide', 'fromLesson', 'drag', 'secret', 'ed', 'locked']
 
 const rid = () => 'L' + Math.random().toString(36).slice(2, 10)
 
@@ -30,7 +34,19 @@ const rid = () => 'L' + Math.random().toString(36).slice(2, 10)
  * Reads a lesson into board objects (board coordinates) and the layers they need.
  * `page` — the board page size; pages go down from (0, 0).
  */
-export type SavedBoard = { sheet?: Partial<Sheet>; bookmarks?: Bookmark[] }
+export type SavedBoard = { sheet?: Partial<Sheet>; bookmarks?: Bookmark[]; lesson?: boolean; zoom?: number }
+
+export type ReadLesson = {
+  objects: Json[]
+  layers: Layer[]
+  slides: number
+  title: string
+  /** the stages and slides; null — a saved ordinary board */
+  lesson: Lesson | null
+  /** the stages as in the file, and the files attached to them */
+  blocks: Block[]
+  media: Record<string, Uint8Array>
+}
 
 /** The board saved by us, if the file is one: its sheet and bookmarks (open it before reading the objects) */
 export async function lessonBoard(file: Blob): Promise<SavedBoard | null> {
@@ -47,10 +63,12 @@ async function parse(file: Blob) {
   return { entries, json }
 }
 
-export async function readLesson(file: Blob, page: { w: number; h: number }): Promise<{ objects: Json[]; layers: Layer[]; slides: number; title: string }> {
+export async function readLesson(file: Blob, page: { w: number; h: number }): Promise<ReadLesson> {
   const { entries, json: lesson } = await parse(file)
   /** saved from our board: layers are the board's own (by id), flags stay on layers */
   const ours = !!lesson.pair
+  /** with stages and slides, not one board */
+  const staged = !ours || !!lesson.pair.lesson
 
   const pics = new Map<string, Promise<Pic | null>>()
   const pic = (name: string) => {
@@ -66,7 +84,7 @@ export async function readLesson(file: Blob, page: { w: number; h: number }): Pr
   /** bottom to top: the lowest place a layer had on any slide */
   const rank = new Map<string, number>()
   const layerFor = (l: { id?: string; name: string; locked?: boolean; studentHidden?: boolean }, at: number) => {
-    const key = ours && l.id ? l.id : `${l.name}|${!!l.locked}|${!!l.studentHidden}`
+    const key = ours && l.id ? l.id : l.name
     let L = byName.get(key)
     if (!L) {
       L = { id: rid(), name: l.name.slice(0, 40), ...(l.locked ? { locked: true } : {}), ...(l.studentHidden ? { studentHidden: true } : {}) }
@@ -81,7 +99,12 @@ export async function readLesson(file: Blob, page: { w: number; h: number }): Pr
     const out: Json[] = []
     for (const src of objs) {
       const o: Json = {}
-      for (const [k, v] of Object.entries(src)) if (!['uid', 'mark', 'mediaName', 'pinned', 'studentHidden', 'studentDraggable', 'layer', 'id', 'z'].includes(k)) o[k] = v
+      const ed: Json = {}
+      for (const [k, v] of Object.entries(src)) {
+        if (EDITOR_ONLY.includes(k)) ed[k] = v
+        else if (!OURS.includes(k)) o[k] = v
+      }
+      if (Object.keys(ed).length) o.ed = ed
       if (String(o.type).toLowerCase() === 'image') {
         const p = typeof src.mediaName === 'string' ? await pic(src.mediaName) : null
         if (!p) continue // its picture isn't in the file
@@ -97,52 +120,83 @@ export async function readLesson(file: Blob, page: { w: number; h: number }): Pr
   const zOf = new Map<Json, number>()
   const k = page.w / SLIDE_W
   let row = 0
-  for (const block of lesson.blocks) {
-    const slides: Json[] = Array.isArray(block?.slides) ? block.slides : block?.scene ? [block.scene] : []
+  const stages: Stage[] = []
+  const blocks: Block[] = []
+  const media: Record<string, Uint8Array> = {}
+  for (const [n, block] of (lesson.blocks as Json[]).entries()) {
+    const { slides: inBlock, scene, ...rest } = block as { slides?: Json[]; scene?: Json }
+    const slides: Json[] = Array.isArray(inBlock) ? inBlock : scene ? [scene] : []
+    if (staged && !slides.length) slides.push({}) // a stage without slides: an empty one to write on
+    const stage: Stage = { id: rid(), title: String((block as Json).title ?? '').trim() || `Этап ${n + 1}`, slides: [] }
+    for (const a of ((block as Json).attachments as Json[]) ?? []) {
+      const data = typeof a?.name === 'string' && entries[`media/${a.name}`]
+      if (data) media[a.name as string] = data
+    }
     for (const slide of slides) {
+      const id = rid()
       const srcObjs = (Array.isArray(slide.objects) ? slide.objects : []) as Json[]
       const order = (Array.isArray(slide.layers) ? slide.layers : []) as SlideLayer[]
       const slideLayers = new Map<string, SlideLayer>(order.map((l) => [l.id, l]))
       const placed: Json[] = []
       if (ours) order.forEach((L, i) => layerFor({ id: L.id, name: L.name || 'Слой', locked: L.locked, studentHidden: L.studentHidden }, i)) // empty ones too
-      const bg = typeof slide.background === 'string' && /^#[0-9a-f]{6}$/i.test(slide.background) ? slide.background.toLowerCase() : '#ffffff'
-      if (bg !== '#ffffff')
-        placed.push({ type: 'Rect', left: 0, top: 0, originX: 'left', originY: 'top', width: SLIDE_W, height: SLIDE_H, fill: bg, strokeWidth: 0, locked: true, layer: layerFor({ name: 'Фон слайдов', locked: true }, -2) })
       const cleaned = await clean(srcObjs)
       let ci = 0
       for (const src of srcObjs) {
         if (String(src.type).toLowerCase() === 'image' && !(typeof src.mediaName === 'string' && (await pic(src.mediaName)))) continue
         const o = cleaned[ci++]
-      if (ours && typeof src.z === 'number') zOf.set(o, src.z)
+        if (ours && typeof src.z === 'number') zOf.set(o, src.z)
         const L = slideLayers.get(src.layer as string)
-        const hidden = !!src.studentHidden || !!L?.studentHidden
-        const fixed = !!src.pinned || !!L?.locked
+        const drag = !!src.studentDraggable || !!L?.studentDraggable
+        const fixed = (!!src.pinned || !!L?.locked) && !drag
         if (ours ? src.pinned : fixed) o.locked = true
-        // its place among the slide's layers; without layers: backdrop, then the rest, then the hidden
-        const at = L ? order.indexOf(L) + (hidden && !L.studentHidden ? 0.5 : 0) : hidden ? 2 : fixed ? -1 : 1
+        if (staged) {
+          o.slide = id
+          if (!ours || src.fromLesson) o.fromLesson = true
+          if (drag) o.drag = true
+          if (src.studentHidden || (!ours && L?.studentHidden)) o.secret = 'hidden'
+          else if (src.secret === 'open') o.secret = 'open'
+        }
+        // its place among the slide's layers; without layers: backdrop, then the rest
         o.layer = layerFor(
           ours && L
             ? { id: L.id, name: L.name || 'Слой', locked: L.locked, studentHidden: L.studentHidden }
-            : hidden
-            ? { name: L?.studentHidden ? L.name || 'Скрыто от ученика' : L?.name ? `${L.name}: скрытое` : 'Скрыто от ученика', studentHidden: true }
-            : L?.name
-              ? { name: L.name }
-              : { name: fixed ? 'Подложка' : 'Слой урока' },
-          at,
+            : { name: L?.name ?? (fixed ? 'Подложка' : 'Слой урока') },
+          L ? order.indexOf(L) : fixed ? -1 : 1,
         )
         placed.push(o)
       }
-      const spot = Array.isArray(slide.page) && slide.page.length === 2 && slide.page.every(Number.isInteger) ? (slide.page as number[]) : null
-      const w = Number(slide.width) > 0 ? Number(slide.width) : SLIDE_W
-      if (spot) placeJson(placed, page.w / w, spot[0] * page.w, spot[1] * page.h)
-      else placeJson(placed, k, 0, row * page.h)
+      if (staged) {
+        const hex = (v: unknown) => (typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v) ? v.toLowerCase() : '')
+        const own = slide.sheet && typeof slide.sheet === 'object' ? (slide.sheet as Partial<Sheet>) : null // saved here
+        const bg = hex(slide.background)
+        const sheet = own ?? { paper: (slide.paper as Sheet['paper']) || 'none', color: hex(slide.paperColor) || '#93c5fd', unit: k, bg: bg === '#ffffff' ? '' : bg }
+        placeJson(placed, k, 0, 0)
+        stage.slides.push({ id, sheet })
+      } else {
+        const spot = Array.isArray(slide.page) && slide.page.length === 2 && slide.page.every(Number.isInteger) ? (slide.page as number[]) : null
+        const w = Number(slide.width) > 0 ? Number(slide.width) : SLIDE_W
+        if (spot) placeJson(placed, page.w / w, spot[0] * page.w, spot[1] * page.h)
+        else placeJson(placed, k, 0, row * page.h)
+      }
       objects.push(...placed)
       row++
+    }
+    if (stage.slides.length) {
+      stages.push(stage)
+      blocks.push(rest)
     }
   }
   layers.sort((a, b) => rank.get(a.id)! - rank.get(b.id)!) // stable: ties keep the order met
   if (zOf.size) objects.sort((a, b) => (zOf.get(a) ?? 0) - (zOf.get(b) ?? 0))
-  return { objects, layers, slides: row, title: String(lesson.meta?.title ?? '') }
+  // what is written goes to a layer above the slides: the eraser won't cut them
+  if (staged && !ours && !byName.has('Записи')) layers.push({ id: rid(), name: 'Записи' })
+  const title = String(lesson.meta?.title ?? '')
+  const zoom = Number(lesson.pair?.zoom)
+  const made: Lesson | null =
+    staged && stages.length
+      ? { id: rid(), title, scale: k, stages, slide: stages[0].slides[0].id, free: false, ...(zoom > 0.1 && zoom < 20 ? { zoom } : {}) }
+      : null
+  return { objects, layers, slides: row, title, lesson: made, blocks, media }
 }
 
 // ---------- saving ----------
@@ -176,6 +230,11 @@ export async function writeLesson(a: {
   sheet: Sheet
   bookmarks: Bookmark[]
   page: { w: number; h: number }
+  /** the lesson on the board, its stages as in the file (and the files attached), and the zoom now */
+  lesson?: Lesson | null
+  blocks?: Block[]
+  files?: Record<string, Uint8Array>
+  zoom?: number
 }): Promise<Blob> {
   const media: Record<string, Uint8Array> = {}
   const names = new Map<string, string | null>()
@@ -184,7 +243,7 @@ export async function writeLesson(a: {
       const got = await bytesOf(src)
       let name: string | null = null
       if (got) {
-        name = `picture-${names.size + 1}.${got.ext}`
+        name = `pair-${names.size + 1}.${got.ext}`
         media[name] = got.data
       }
       names.set(src, name)
@@ -194,7 +253,10 @@ export async function writeLesson(a: {
   // our fields → the format's: id → uid, locked → pinned, src → mediaName
   const out = async (o: Json, top: boolean): Promise<Json | null> => {
     const r: Json = {}
-    for (const [k, v] of Object.entries(o)) if (!['id', 'locked', 'layer', 'src'].includes(k)) r[k] = v
+    for (const [k, v] of Object.entries(o)) if (!['id', 'locked', 'layer', 'src', 'slide', 'drag', 'ed'].includes(k)) r[k] = v
+    if (o.ed && typeof o.ed === 'object') Object.assign(r, o.ed)
+    if (o.drag) r.studentDraggable = true
+    if (o.secret === 'hidden') r.studentHidden = true
     if (top && o.id) r.uid = o.id
     if (top && o.locked) r.pinned = true
     if (top) r.layer = a.layers.some((l) => l.id === o.layer) ? o.layer : a.layers[0]?.id
@@ -210,8 +272,18 @@ export async function writeLesson(a: {
   const W = SLIDE_W
   const s = W / a.page.w
   const H = Math.round(a.page.h * s)
+  const L = a.lesson ?? null
+  const bySlide = new Map<string, Json[]>(slidesOf(L).map((p) => [p.id, []]))
   const byPage = new Map<string, { page: [number, number]; objs: Json[] }>()
   for (const [z, it] of a.items.entries()) {
+    if (L) {
+      const on = bySlide.get(it.obj.slide as string)
+      const o = on && (await out(it.obj, true))
+      if (!o) continue
+      o.z = z
+      on.push(o)
+      continue
+    }
     const key = it.page.join(',')
     if (!byPage.has(key)) byPage.set(key, { page: it.page, objs: [] })
     const o = await out(it.obj, true)
@@ -226,11 +298,37 @@ export async function writeLesson(a: {
       placeJson(objs, s, -i * W, -j * a.page.h * s)
       return { id: rid(), engine: 'fabric', width: W, height: H, background: '#ffffff', page: [i, j], layers, objects: objs }
     })
+  const fileBlocks = L?.stages.map((stage, i) => {
+    const was = a.blocks?.[i]
+    // an attachment whose file is gone (the page was reloaded) would only point nowhere
+    const attachments = ((was?.attachments as Json[]) ?? []).filter((x) => a.files?.[x.name as string])
+    for (const x of attachments) media[x.name as string] = a.files![x.name as string]
+    return {
+      id: rid(),
+      type: 'individual',
+      duration: 5,
+      teacherNote: '',
+      ...was,
+      title: stage.title,
+      attachments,
+      slides: stage.slides.map((p) => {
+        const objs = bySlide.get(p.id)!
+        placeJson(objs, 1 / L.scale, 0, 0)
+        const { paper, color, bg } = p.sheet
+        const ruled = paper && paper !== 'none' && paper !== 'dots'
+        return {
+          id: rid(), engine: 'fabric', width: SLIDE_W, height: SLIDE_H, background: bg || '#ffffff',
+          ...(ruled ? { paper, paperColor: color } : {}),
+          sheet: p.sheet, layers, objects: objs,
+        }
+      }),
+    }
+  })
   const lesson = {
     version: 1,
     meta: { title: a.title, createdAt: new Date().toISOString().slice(0, 10) },
-    blocks: [{ id: rid(), type: 'pairs', title: a.title || 'Доска', duration: 45, teacherNote: '', attachments: [], slides }],
-    pair: { sheet: a.sheet, bookmarks: a.bookmarks },
+    blocks: fileBlocks ?? [{ id: rid(), type: 'pairs', title: a.title || 'Доска', duration: 45, teacherNote: '', attachments: [], slides }],
+    pair: { sheet: a.sheet, bookmarks: L ? [] : a.bookmarks, ...(L ? { lesson: true, zoom: a.zoom } : {}) },
   }
   const files: Zippable = { mimetype: [strToU8(LESSON_MIME), { level: 0 }], 'lesson.json': strToU8(JSON.stringify(lesson)) }
   for (const [name, data] of Object.entries(media)) files[`media/${name}`] = [data, { level: 0 }]
