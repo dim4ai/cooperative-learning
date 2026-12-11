@@ -480,6 +480,17 @@ export function Board({ role = 'student', readOnly = false, link, underlay, pict
       else commit([{ t: 'mod', obj: json }], [{ t: 'mod', obj: prev }])
     })
 
+    // A click anywhere outside the board («Начать», a menu) finishes the typing, or the text would never be sent.
+    // Capture: before the click itself is acted on
+    const finishTyping = (e: PointerEvent) => {
+      const editing = fc.getActiveObject() as IText | undefined
+      if (!editing?.isEditing || (e.target as HTMLElement).closest?.('.live-board') === hostRef.current?.closest('.live-board')) return
+      editing.exitEditing()
+      fc.discardActiveObject()
+      fc.requestRenderAll()
+    }
+    document.addEventListener('pointerdown', finishTyping, true)
+
     // Moved / resized / rotated with the select tool
     fc.on('object:modified', e => {
       const target = e.target
@@ -528,6 +539,7 @@ export function Board({ role = 'student', readOnly = false, link, underlay, pict
 
     return () => {
       ro.disconnect()
+      document.removeEventListener('pointerdown', finishTyping, true)
       unsubscribe?.()
       fcRef.current = null
       fc.dispose().finally(() => { fc.elements?.container?.remove(); el.remove() })

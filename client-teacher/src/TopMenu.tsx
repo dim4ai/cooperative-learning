@@ -118,7 +118,6 @@ function memoryBoard() {
 export function NewTaskDialog({ type, running, onClose }: { type: string; running: boolean; onClose: () => void }) {
   const label = TASK_TYPES.find(t => t.type === type)?.label ?? '';
   const [title, setTitle] = useState('');
-  const [task, setTask] = useState('');
   const [minutes, setMinutes] = useState('');
   const [error, setError] = useState('');
   const [sending, setSending] = useState(false);
@@ -132,7 +131,7 @@ export function NewTaskDialog({ type, running, onClose }: { type: string; runnin
     setSending(true);
     setError('');
     const objs = work ? board.objects() : [];
-    socket.timeout(15_000).emit('block:add', { type, title, task, minutes: minutes.trim() ? n : null, board: objs, start },
+    socket.timeout(15_000).emit('block:add', { type, title, minutes: minutes.trim() ? n : null, board: objs, start },
       (err: unknown, res?: { ok?: boolean }) => {
         setSending(false);
         if (!err && res?.ok) { onClose(); return; }
@@ -165,10 +164,8 @@ export function NewTaskDialog({ type, running, onClose }: { type: string; runnin
             style={{ ...field, flex: '1 1 260px', width: 'auto' }} autoFocus />
           {minutesRow}
         </div>
-        {work && <textarea data-testid="new-task-text" value={task} onChange={e => setTask(e.target.value)} maxLength={2000} rows={2}
-          placeholder="Задание: ученики увидят его над доской" style={{ ...field, resize: 'vertical', fontFamily: 'inherit' }} />}
         {work && <>
-          <div style={{ fontSize: 13, color: '#555' }}>Начальная доска: с ней начнёт {type === 'individual' ? 'каждый ученик' : type === 'pairs' ? 'каждая пара' : 'каждая четвёрка'}. Можно оставить пустой.</div>
+          <div style={{ fontSize: 13, color: '#555' }}>Напишите задание прямо на доске: с ней начнёт {type === 'individual' ? 'каждый ученик' : type === 'pairs' ? 'каждая пара' : 'каждая четвёрка'}. Можно оставить пустой.</div>
           <div data-testid="new-task-board" style={{ height: 'min(52vh, calc((min(1100px, 96vw) - 40px) * 9 / 16 + 44px))', minHeight: 220, border: '1px solid #ddd', borderRadius: 6, overflow: 'hidden' }}>
             <Board role="teacher" link={board.link} pictures={boardPictures} />
           </div>
