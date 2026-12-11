@@ -14,7 +14,7 @@ import { Minimap } from './minimap'
 import { Rectifier, setupFix, validFix, pageAspect, type Fix } from './camfix'
 import { camEntry, camLink, camOwner, myCamTag, phoneScreen, qrSvg } from './phonecam'
 import { openFeedback } from './feedback'
-import { blocksOf, keepBlocks, lessonBar } from './stages'
+import { blocksOf, keepBlocks, lessonBar, slidesOf } from './stages'
 import { layersPanel } from './layers'
 
 const app = document.getElementById('app')!
@@ -675,6 +675,7 @@ async function lesson(entry: Entry, name: string) {
   const bar = lessonBar({ board, app, teacher, btn, popover, closePops: () => closePops(), turn: (id) => turnTo(id) })
   board.onLesson = () => {
     bar.refresh()
+    board.onBookmarks()
     const tool = tools.querySelector<HTMLElement>('button[data-tool="reveal"]')?.parentElement
     if (tool) tool.hidden = !board.lesson
     if (!board.lesson && board.tool === 'reveal') board.setTool('select')
@@ -795,7 +796,7 @@ async function lesson(entry: Entry, name: string) {
   $('#wrap').append(corner)
   popover(marksBtn, (pop) => {
     const form = el('form', { class: 'mark-form' }) as HTMLFormElement
-    const input = el('input', { placeholder: `Закладка ${board.bookmarks.length + 1}`, maxlength: '40', 'aria-label': 'Название закладки' }) as HTMLInputElement
+    const input = el('input', { placeholder: `Закладка ${board.bookmarksHere.length + 1}`, maxlength: '40', 'aria-label': 'Название закладки' }) as HTMLInputElement
     const add = el('button', { type: 'submit', title: 'Запомнить то, что сейчас на экране' }, 'Добавить')
     form.append(input, add)
     form.addEventListener('submit', (e) => {
@@ -805,8 +806,8 @@ async function lesson(entry: Entry, name: string) {
       say('Закладка добавлена: она видна обоим')
     })
     pop.append(form)
-    if (!board.bookmarks.length) pop.append(el('p', { class: 'pop-hint' }, 'Закладка запоминает, какая часть доски сейчас на экране и в каком масштабе.'))
-    for (const b of board.bookmarks) {
+    if (!board.bookmarksHere.length) pop.append(el('p', { class: 'pop-hint' }, 'Закладка запоминает, какая часть доски сейчас на экране и в каком масштабе.'))
+    for (const b of board.bookmarksHere) {
       if (board.lesson && b.slide !== board.lesson.slide && !(teacher && b.slide)) continue // on a slide the student can't turn to
       const row = el('div', { class: 'mark-row' })
       const go = el('button', { class: 'wide' }, `${icons.bookmark}<span></span>`)
@@ -825,7 +826,7 @@ async function lesson(entry: Entry, name: string) {
     }
     setTimeout(() => input.focus())
   })
-  board.onBookmarks = () => marksBtn.classList.toggle('has', board.bookmarks.length > 0)
+  board.onBookmarks = () => marksBtn.classList.toggle('has', board.bookmarksHere.length > 0)
 
   board.onToolChange = (tool) => {
     for (const g of groups) {
@@ -921,7 +922,7 @@ async function lesson(entry: Entry, name: string) {
         items: board.contents(hidden),
         layers: board.layers.filter((l) => !hidden.has(l.id)),
         sheet: board.sheet,
-        bookmarks: board.bookmarks,
+        bookmarks: board.bookmarksHere,
         page: pageBox(board.sheet),
         lesson: board.lesson,
         ...(board.lesson ? { blocks: blocksOf(board.lesson.id).blocks, files: blocksOf(board.lesson.id).media, zoom: board.canvas.getZoom() / board.fitZoom() } : {}),
@@ -968,10 +969,11 @@ async function lesson(entry: Entry, name: string) {
         const saved = await lessonBoard(file)
         if (saved?.sheet && typeof saved.sheet === 'object') board.setSheet(saved.sheet) // the board saved here: its own sheet
         const got = await readLesson(file, pageBox(board.sheet))
-        if (saved) board.mergeBookmarks(saved.bookmarks)
         lessonTitle = got.title || file.name.replace(/\.colesson$/i, '')
         if (got.lesson) keepBlocks(got.lesson.id, got.blocks, got.media)
         n = await board.replaceWith(got.objects, got.layers, got.lesson)
+        // a lesson's bookmarks name the slide by its number
+        if (saved) board.mergeBookmarks(Array.isArray(saved.bookmarks) && got.lesson ? saved.bookmarks.map((b) => ({ ...b, slide: slidesOf(got.lesson)[Number(b.slide)]?.id })) : saved.bookmarks)
         if (got.lesson) n ||= 1 // a lesson of empty slides is a lesson too
         note = `Открыт урок${got.title ? ` «${got.title}»` : ''}`
         if (got.lesson) note += `: этапов ${got.lesson.stages.length}, слайдов ${got.slides}`

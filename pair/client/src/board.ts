@@ -8,6 +8,7 @@ import {
   Ellipse,
   FabricImage,
   FabricObject,
+  FabricText,
   Group,
   IText,
   Point,
@@ -1405,7 +1406,7 @@ export class Board {
     const objs = await util.enlivenObjects<FabricObject>(fresh)
     const c = this.canvas
     this.setTool('select')
-    this.tx(() => c.add(...objs))
+    this.tx(() => objs.forEach((o) => c.add(o))) // one by one: each takes its place in its layer
     this.reselect(objs)
   }
 
@@ -1495,14 +1496,20 @@ export class Board {
     c.discardActiveObject()
     let objs: FabricObject[] = []
     this.tx(() => {
+      const at = c.getObjects().indexOf(g)
       c.remove(g)
       const holes = handDown(g)
       objs = g.removeAll()
       holes(objs)
       const { slide, layer, fromLesson, drag, secret } = g as Obj
-      for (const o of objs) Object.assign(o, { slide, layer, fromLesson, drag, secret })
-      c.add(...objs)
+      // one by one: each takes its place in its layer; then all where the group was
+      objs.forEach((o, i) => {
+        Object.assign(o, { slide, layer, fromLesson, drag, secret })
+        c.add(o)
+        c.moveObjectTo(o, at + i)
+      })
     })
+    this.onOp({ op: 'order', ids: this.ids() })
     this.reselect(objs)
   }
 
@@ -1664,17 +1671,22 @@ export class Board {
     const c = this.canvas
     const objs = (await util.enlivenObjects<FabricObject>(json)) as Obj[]
     // group frames were measured with the other app's fonts: fit each group to what it holds now
-    const refit = (o: FabricObject) => {
+    // (where the letters came out as they were there, it already fits)
+    const refit = (o: FabricObject, was: Record<string, unknown>): boolean => {
       if (o instanceof Group) {
-        o.getObjects().forEach(refit)
+        const inside = (was.objects ?? []) as Record<string, unknown>[]
+        const parts = o.getObjects().map((c, i) => refit(c, inside[i] ?? {}))
+        if (!parts.includes(true)) return false
         o.triggerLayout()
+        return true
       }
+      return o instanceof FabricText && (Math.abs(o.width - Number(was.width)) > 1 || Math.abs(o.height - Number(was.height)) > 1)
     }
-    objs.forEach(refit)
+    objs.forEach((o, i) => refit(o, json[i]))
     // the file's layers replace mine (kept aside: Ctrl+Z brings back the objects, and with them their layers)
     for (const l of this.layers) this.seenLayers.set(l.id, l)
     let list = validLayers(layers)
-    const drawable = (l: Layer) => !l.locked && !l.studentHidden
+    const drawable = (l: Layer) => this.editable(l)
     if (!list.some(drawable)) list = [...list, { id: 'L' + newId(), name: list.length ? 'Мои записи' : 'Слой 1' }]
     c.discardActiveObject()
     const old = c.getObjects()
@@ -1791,6 +1803,12 @@ export class Board {
 
   // ---------- bookmarks ----------
 
+  /** The bookmarks of the lesson that is on (of the board, without one) */
+  get bookmarksHere() {
+    const ids = new Set(slidesOf(this.lesson).map((s) => s.id))
+    return this.bookmarks.filter((b) => (b.slide ? ids.has(b.slide) : !this.lesson))
+  }
+
   addBookmark(name: string) {
     const c = this.viewCenter()
     this.bookmarks.push({ id: newId(), name, x: c.x, y: c.y, z: this.canvas.getZoom(), ...(this.lesson ? { slide: this.lesson.slide } : {}) })
@@ -1810,10 +1828,10 @@ export class Board {
   /** Bookmarks from an opened file, besides mine */
   mergeBookmarks(list: unknown) {
     if (!Array.isArray(list)) return
-    const have = new Set(this.bookmarks.map((b) => b.id))
-    const add = list.filter((b) => validBookmark(b) && !have.has(b.id))
+    const add = list.filter(validBookmark)
     if (!add.length) return
-    this.bookmarks.push(...add)
+    const ids = new Set(add.map((b) => b.id)) // the same board opened again: its slides have new ids
+    this.bookmarks = [...this.bookmarks.filter((b) => !ids.has(b.id)), ...add]
     this.bookmarksChanged()
   }
 
@@ -1838,22 +1856,13 @@ export class Board {
 
   /** Full state of an object, in board coordinates even when it sits in a selection */
   private serialize(o: FabricObject): State {
-    const plain = o.toObject(['id', 'locked'])
-    if (o.group instanceof ActiveSelection) {
-      const d = util.qrDecompose(o.calcTransformMatrix())
-      const origin = o.translateToOriginPoint(new Point(d.translateX, d.translateY), o.originX, o.originY)
-      Object.assign(plain, {
-        left: origin.x,
-        top: origin.y,
-        angle: d.angle,
-        scaleX: d.scaleX,
-        scaleY: d.scaleY,
-        skewX: d.skewX,
-        skewY: 0,
-        flipX: false,
-        flipY: false,
-      })
-    }
+    const sel = o.group
+    if (!(sel instanceof ActiveSelection)) return o.toObject()
+    // for a moment out of the selection, whose moving, turning and mirroring are not yet its own
+    const keep = { angle: o.angle, flipX: o.flipX, flipY: o.flipY, left: o.left, top: o.top, scaleX: o.scaleX, scaleY: o.scaleY, skewX: o.skewX, skewY: o.skewY }
+    util.addTransformToObject(o, sel.calcOwnMatrix())
+    const plain = o.toObject()
+    o.set(keep)
     return plain
   }
 
@@ -1963,11 +1972,14 @@ export class Board {
       // the teacher's lesson stands; without one (say, the page was reloaded) it comes back from the student
       if (lesson && !(this.isTeacher && this.lesson)) this.adoptLesson(lesson, validLayers((op as { layers?: Layer[] }).layers))
       else if (op.op === 'sync' && op.layers && !(this.isTeacher && this.lesson && !op.lesson)) {
-        // both sides may have made layers before meeting: keep mine, add theirs on top
-        const have = new Set(this.layers.map((l) => l.id))
-        const add = validLayers(op.layers).filter((l) => !have.has(l.id))
-        this.layers.push(...add)
-        if (add.length) this.layersChanged(false)
+        // both sides may have made layers before meeting: the teacher's come first on both screens, then
+        // those of the student that have something in them
+        const theirs = validLayers(op.layers)
+        const used = (l: Layer, objs: { layer?: string }[]) => objs.some((o) => (o.layer ?? BASE_LAYER) === l.id)
+        const without = (a: Layer[], b: Layer[]) => a.filter((l) => !b.some((x) => x.id === l.id))
+        if (this.isTeacher) this.layers = [...this.layers, ...without(theirs, this.layers).filter((l) => used(l, op.objs))]
+        else this.layers = [...theirs, ...without(this.layers, theirs).filter((l) => used(l, this.canvas.getObjects() as Obj[]))]
+        this.layersChanged(false)
       }
       if (op.op === 'sync' && op.bookmarks?.length) {
         const have = new Set(this.bookmarks.map((b) => b.id))

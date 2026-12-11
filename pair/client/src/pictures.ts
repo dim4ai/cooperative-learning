@@ -4,12 +4,35 @@ const MAX_SIDE = 1800 // like PDF pages: enough for a page, light enough to send
 
 export type Pic = { url: string; f: number }
 
+function mimeOf(d: Uint8Array): string | null {
+  if (d[0] === 0x89 && d[1] === 0x50) return 'image/png'
+  if (d[0] === 0xff && d[1] === 0xd8) return 'image/jpeg'
+  if (d[0] === 0x47 && d[1] === 0x49) return 'image/gif'
+  if (d[0] === 0x52 && d[1] === 0x49 && d[8] === 0x57 && d[9] === 0x45) return 'image/webp'
+  return null
+}
+
+function dataUrl(b: Blob): Promise<string> {
+  return new Promise((done, fail) => {
+    const r = new FileReader()
+    r.onload = () => done(r.result as string)
+    r.onerror = () => fail(r.error)
+    r.readAsDataURL(b)
+  })
+}
+
 /** A picture's bytes → a data URL no larger than MAX_SIDE, and how much it was shrunk */
 export async function picture(data: Uint8Array): Promise<Pic> {
   // a drawn formula: kept as it is (as a picture, so nothing in it can run), it stays sharp at any zoom
   const head = new TextDecoder().decode(data.subarray(0, 300)).trimStart()
   if (data.length < 500_000 && /^(<\?xml|<!--|<svg)/i.test(head)) return { url: `data:image/svg+xml,${encodeURIComponent(new TextDecoder().decode(data))}`, f: 1 }
   const bmp = await createImageBitmap(new Blob([data as BlobPart]))
+  // small enough already: its own bytes, or a photo would fade a little with every saving and opening
+  const mime = mimeOf(data)
+  if (mime && data.length < 1_100_000 && Math.max(bmp.width, bmp.height) <= MAX_SIDE) {
+    bmp.close()
+    return { url: await dataUrl(new Blob([data as BlobPart], { type: mime })), f: 1 }
+  }
   const f = Math.min(1, MAX_SIDE / Math.max(bmp.width, bmp.height))
   const cv = document.createElement('canvas')
   cv.width = Math.max(1, Math.round(bmp.width * f))

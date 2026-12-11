@@ -96,7 +96,7 @@ export async function readLesson(file: Blob, page: { w: number; h: number }): Pr
     return L.id
   }
   const flags = (l: SlideLayer) => ({
-    ...(l.locked && !l.studentDraggable ? { locked: true } : {}),
+    ...(l.locked && (ours || !l.studentDraggable) ? { locked: true } : {}),
     ...(l.studentHidden ? { studentHidden: true } : {}),
     ...(l.studentDraggable ? { studentDraggable: true } : {}),
   })
@@ -335,7 +335,7 @@ export async function writeLesson(a: {
     version: 1,
     meta: { title: a.title, createdAt: new Date().toISOString().slice(0, 10) },
     blocks: fileBlocks ?? [{ id: rid(), type: 'pairs', title: a.title || 'Доска', duration: 45, teacherNote: '', attachments: [], slides }],
-    pair: { sheet: a.sheet, bookmarks: L ? [] : a.bookmarks, ...(L ? { lesson: true, zoom: a.zoom } : {}) },
+    pair: { sheet: a.sheet, bookmarks: L ? a.bookmarks.map((b) => ({ ...b, slide: slidesOf(L).findIndex((p) => p.id === b.slide) })) : a.bookmarks, ...(L ? { lesson: true, zoom: a.zoom } : {}) },
   }
   const files: Zippable = { mimetype: [strToU8(LESSON_MIME), { level: 0 }], 'lesson.json': strToU8(JSON.stringify(lesson)) }
   for (const [name, data] of Object.entries(media)) files[`media/${name}`] = [data, { level: 0 }]
