@@ -639,7 +639,7 @@ async function lesson(entry: Entry, name: string) {
       closePops()
       saveLesson()
     })
-    const save = el('button', { class: 'wide' }, `${icons.download}<span>Сохранить доску картинкой</span>`)
+    const save = el('button', { class: 'wide' }, `${icons.download}<span>${board.lesson ? 'Сохранить слайд картинкой' : 'Сохранить доску картинкой'}</span>`)
     save.addEventListener('click', async () => {
       closePops()
       const blob = await board.exportPng()
@@ -658,18 +658,13 @@ async function lesson(entry: Entry, name: string) {
       closePops()
       board.clear()
     })
-    const pdf = el('button', { class: 'wide' }, `${icons.download}<span>Сохранить в PDF (страницы, где что-то есть)</span>`)
-    pdf.addEventListener('click', async () => {
+    const pdf = el('button', { class: 'wide' }, `${icons.download}<span>Сохранить в PDF${board.lesson ? ' (все слайды)' : ''}</span>`)
+    pdf.addEventListener('click', () => {
       closePops()
-      say('Готовим PDF…', 60_000)
-      const blob = await board.exportPdf((done, total) => say(`Готовим PDF: страница ${done} из ${total}`, 60_000))
-      if (!blob) return say('Доска пуста')
-      say('PDF готов')
-      const a = el('a', { href: URL.createObjectURL(blob), download: `доска-${new Date().toISOString().slice(0, 16).replace(/[T:]/g, '-')}.pdf` })
-      a.click()
-      setTimeout(() => URL.revokeObjectURL(a.getAttribute('href')!), 30_000)
+      savePdf()
     })
-    pop.append(open, keep, save, pdf, clear)
+    // the lesson itself, with what is hidden in it, stays with the teacher
+    pop.append(open, ...(teacher ? [keep] : []), pdf, save, clear)
   })
 
   const bar = lessonBar({ board, app, teacher, btn, popover, closePops: () => closePops(), turn: (id) => turnTo(id) })
@@ -898,9 +893,38 @@ async function lesson(entry: Entry, name: string) {
   const noteChange = (op: Op) => {
     if (op.op === 'sync' ? op.objs.length : op.op !== 'slide' && op.op !== 'free') unsaved = true
   }
+  /** What to call a saved file, without the extension */
+  const fileName = () =>
+    (lessonTitle || board.lesson?.title || `Урок ${new Date().toLocaleDateString('ru-RU')}`)
+      .replace(/[\\/:*?"<>|\u0000-\u001f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80).trim()
+
+  /** Saves what the student sees, all the slides, as a PDF. Tells whether it was saved. */
+  async function savePdf(): Promise<boolean> {
+    say('Готовим PDF…', 60_000)
+    const was = unsaved
+    if (!teacher) unsaved = false // all a student can keep
+    try {
+      const blob = await board.exportPdf((done, total) => say(`Готовим PDF: страница ${done} из ${total}`, 60_000))
+      if (!blob) {
+        say('Доска пуста')
+        return false
+      }
+      const a = el('a', { href: URL.createObjectURL(blob), download: `${fileName()}.pdf` })
+      a.click()
+      setTimeout(() => URL.revokeObjectURL(a.getAttribute('href')!), 30_000)
+      say('PDF готов')
+      return true
+    } catch (err) {
+      unsaved = was
+      console.warn(err)
+      say('Не удалось сохранить PDF')
+      return false
+    }
+  }
+
   /**
    * Saves the board as a lesson file, to open later and go on. Where the browser can, the teacher picks
-   * the name and the folder; otherwise it downloads. The student's copy leaves out what is hidden from them.
+   * the name and the folder; otherwise it downloads.
    * Tells whether it was saved.
    */
   async function saveLesson(): Promise<boolean> {
@@ -908,8 +932,7 @@ async function lesson(entry: Entry, name: string) {
       say('Доска пуста')
       return false
     }
-    const stamp = new Date().toLocaleDateString('ru-RU')
-    const suggested = `${(lessonTitle || `Урок ${stamp}`).replace(/[\\/:*?"<>|\u0000-\u001f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80).trim()}.colesson`
+    const suggested = `${fileName()}.colesson`
     const pick = (window as unknown as { showSaveFilePicker?: (o: unknown) => Promise<FileSystemFileHandle> }).showSaveFilePicker
     let handle: FileSystemFileHandle | null = null
     if (pick) {
@@ -924,13 +947,12 @@ async function lesson(entry: Entry, name: string) {
     say('Сохраняем…', 60_000)
     try {
       const { writeLesson } = await import('./lesson')
-      const hidden = new Set(teacher ? [] : board.layers.filter((l) => l.studentHidden).map((l) => l.id))
       const title = name.replace(/\.colesson$/i, '')
       unsaved = false // what changes from here on isn't in the file
       const blob = await writeLesson({
         title,
-        items: board.contents(hidden),
-        layers: board.layers.filter((l) => !hidden.has(l.id)),
+        items: board.contents(),
+        layers: board.layers,
         sheet: board.sheet,
         bookmarks: board.bookmarksHere,
         page: pageBox(board.sheet),
@@ -1544,15 +1566,16 @@ async function lesson(entry: Entry, name: string) {
     peers.broadcastVolatile({ op: 'laser', x, y, s })
   }
 
-  /** The board lives only in the two browsers: the teacher is asked whether to keep it. Resolves to whether to leave. */
+  /** The board lives only in the two browsers: before leaving, the teacher may keep the lesson, the student a PDF. Resolves to whether to leave. */
   function mayLeave(): Promise<boolean> {
-    const empty = !board.lesson && !board.canvas.getObjects().length
-    if (!teacher || !unsaved || empty) return Promise.resolve(true)
+    const objs = board.canvas.getObjects()
+    const empty = teacher ? !board.lesson && !objs.length : objs.every((o) => board.concealed(o))
+    if (!unsaved || empty) return Promise.resolve(true)
     return new Promise((done) => {
       const overlay = el('div', { class: 'modal', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'leave-ask' })
       overlay.innerHTML = `<div class="modal-card leave-card">
-          <div class="modal-head"><b id="leave-ask">Сохранить урок?</b></div>
-          <p>Доска нигде больше не хранится. Сохраните её в файл, чтобы потом открыть и продолжить.</p>
+          <div class="modal-head"><b id="leave-ask">${teacher ? 'Сохранить урок?' : 'Сохранить урок в PDF?'}</b></div>
+          <p>Доска нигде больше не хранится. ${teacher ? 'Сохраните её в файл, чтобы потом открыть и продолжить.' : 'Сохраните её, чтобы потом посмотреть ещё раз и повторить.'}</p>
           <div class="modal-foot">
             <button class="secondary" data-stay>Остаться</button><div class="grow"></div>
             <button class="secondary" data-drop>Выйти без сохранения</button>
@@ -1568,7 +1591,7 @@ async function lesson(entry: Entry, name: string) {
       overlay.querySelector('[data-drop]')!.addEventListener('click', () => close(true))
       save.addEventListener('click', async () => {
         save.disabled = true
-        close(await saveLesson()) // not saved, or changed their mind about where: still in the lesson
+        close(await (teacher ? saveLesson() : savePdf())) // not saved, or changed their mind about where: still in the lesson
       })
       overlay.addEventListener('pointerdown', (e) => e.target === overlay && close(false))
       overlay.addEventListener('keydown', (e) => {

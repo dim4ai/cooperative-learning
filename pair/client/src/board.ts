@@ -1578,29 +1578,60 @@ export class Board {
   }
 
   /** Board pages (column, row) that have something on them, top to bottom, left to right */
-  pagesWithContent() {
+  pagesWithContent(which = (o: Obj) => o.visible && !o._pending) {
     const seen = new Map<string, [number, number]>()
     for (const o of this.canvas.getObjects() as Obj[]) {
-      if (o._pending || isCut(o) || !o.visible) continue
+      if (isCut(o) || !which(o)) continue
       for (const p of pagesOf(this.sheet, o.getBoundingRect())) seen.set(p.join(','), p)
     }
     return [...seen.values()].sort((a, b) => a[1] - b[1] || a[0] - b[0])
   }
 
-  /** PDF of every page with something on it, each on its own sheet of the chosen size */
+  /** Is it in the PDF: what the student may see, whoever saves */
+  private printed(o: Obj) {
+    return o.visible && !o._pending && !this.concealed(o)
+  }
+
+  /** The area of the slide that is on: all of it, and whatever lies past its edges; null if nothing is there */
+  private slideArea() {
+    const box = this.slideBox()
+    let { w: x1, h: y1 } = box
+    const k = 297 / x1 // a slide is as wide as an A4 on its side
+    let x0 = 0, y0 = 0, any = false
+    for (const o of this.canvas.getObjects() as Obj[]) {
+      if (!this.printed(o) || isCut(o)) continue
+      const r = o.getBoundingRect()
+      any = true
+      const past = r.left < 0 || r.top < 0 || r.left + r.width > box.w || r.top + r.height > box.h
+      const pad = past ? box.w / 50 : 0 // not right at the edge of the page
+      x0 = Math.min(x0, r.left - pad)
+      y0 = Math.min(y0, r.top - pad)
+      x1 = Math.max(x1, r.left + r.width + pad)
+      y1 = Math.max(y1, r.top + r.height + pad)
+    }
+    const w = x1 - x0
+    const h = y1 - y0
+    return any ? { x0, y0, w, h, mmW: w * k, mmH: h * k } : null
+  }
+
+  /**
+   * PDF to look through after the lesson, the same for both: without what is hidden from the student.
+   * A lesson: every slide a page. A board: every page with something on it, of the chosen size.
+   */
   async exportPdf(onProgress?: (done: number, total: number) => void): Promise<Blob | null> {
-    // a lesson: every slide's pages, one slide after another
-    const slides: (string | null)[] = this.lesson ? slidesOf(this.lesson).map((s) => s.id) : [null]
-    const pages = slides.flatMap((id) => this.asSlide(id, () => this.pagesWithContent()).map(([i, j]) => [i, j, id] as const))
+    const box = pageBox(this.sheet)
+    const pages = this.lesson
+      ? slidesOf(this.lesson).flatMap(({ id }) => {
+          const a = this.asSlide(id, () => this.slideArea())
+          return a ? [{ id, ...a }] : []
+        })
+      : this.pagesWithContent((o) => this.printed(o)).map(([i, j]) => ({ id: null, ...box, x0: i * box.w, y0: j * box.h }))
     if (!pages.length) return null
     const c = this.canvas
-    const { w, h, mmW, mmH } = pageBox(this.sheet)
-    const scale = Math.min(2, 2400 / Math.max(w, h)) // ~190 dpi on A4
     const out: PdfPage[] = []
-    for (const [i, j, id] of pages) {
+    for (const { id, x0, y0, w, h, mmW, mmH } of pages) {
       onProgress?.(out.length + 1, pages.length)
-      const x0 = i * w
-      const y0 = j * h
+      const scale = Math.min(2, 2400 / (id ? w : Math.max(w, h)), 6000 / Math.max(w, h)) // ~190 dpi on A4
       const cv = document.createElement('canvas')
       cv.width = Math.round(w * scale)
       cv.height = Math.round(h * scale)
@@ -1608,7 +1639,8 @@ export class Board {
       this.asSlide(id, () => {
         ctx.fillStyle = this.sheet.bg || '#fff'
         ctx.fillRect(0, 0, cv.width, cv.height)
-        renderPaper(ctx, cv.width, cv.height, this.sheet, [scale, 0, 0, scale, -x0 * scale, -y0 * scale], scale, true) // whole cells on every page
+        // whole cells on every page of a board; a slide looks as on the screen
+        renderPaper(ctx, cv.width, cv.height, this.sheet, [scale, 0, 0, scale, -x0 * scale, -y0 * scale], scale, !id)
         const v = c.viewportTransform
         const z = v[0]
         const shot = c.toCanvasElement(scale / z, {
@@ -1616,7 +1648,7 @@ export class Board {
           top: y0 * z + v[5],
           width: w * z,
           height: h * z,
-          filter: (o) => !(o as Obj)._pending,
+          filter: (o) => this.printed(o as Obj),
         })
         ctx.drawImage(shot, 0, 0, cv.width, cv.height)
       })
@@ -1836,10 +1868,10 @@ export class Board {
   }
 
   /** Everything on the board to save, bottom to top, each object with the page its middle is on */
-  contents(skipLayers = new Set<string>()) {
+  contents() {
     const { w, h } = pageBox(this.sheet)
     return (this.canvas.getObjects() as Obj[])
-      .filter((o) => !o._pending && !skipLayers.has(o.layer ?? BASE_LAYER) && (this.isTeacher || !this.concealed(o)))
+      .filter((o) => !o._pending)
       .map((o) => {
         const r = o.getBoundingRect()
         const page: [number, number] = [Math.floor((r.left + r.width / 2) / w), Math.floor((r.top + r.height / 2) / h)]
