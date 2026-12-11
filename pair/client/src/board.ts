@@ -13,6 +13,7 @@ import {
   Point,
   Polygon,
   Polyline,
+  Path,
   PencilBrush,
   Rect,
   util,
@@ -21,6 +22,7 @@ import {
 import { MARKS, markFromDrag, type MarkKind } from './marks'
 import { SHAPES, buildShape, dragBox, type ShapeKind } from './shapes'
 import { DEFAULT_SHEET, drawPaper, pageBox, pagesOf, renderPaper, validSheet, type Sheet } from './paper'
+import { handDown, rub } from './erase'
 import { isMixed, mirror } from './mirror'
 import { slidesOf, validLesson, type Lesson } from './stages'
 import { makePdf, type PdfPage } from './pdfwrite'
@@ -228,10 +230,15 @@ export class Board {
       this.record({ id: o.id, before: null, after: state })
       this.onOp({ op: 'add', obj: state })
     })
-    // the eraser draws a stroke that cuts through everything under it: the ruling (a separate canvas) shows through
+    // the eraser's stroke isn't a thing on the board: it makes holes in what it passed over (erase.ts)
     canvas.on('before:path:created', ({ path }) => {
-      if (this.tool === 'eraser') path.set({ stroke: '#000', globalCompositeOperation: 'destination-out' })
-      ;(path as Obj).layer = this.targetLayer(this.pressSlide ?? undefined)
+      if (this.tool === 'eraser') (path as Obj)._pending = true
+      else (path as Obj).layer = this.targetLayer(this.pressSlide ?? undefined)
+    })
+    canvas.on('path:created', ({ path }) => {
+      if (!(path as Obj)._pending) return
+      canvas.remove(path)
+      this.erase(path as Path)
     })
     canvas.on('object:removed', ({ target }) => {
       const o = target as Obj
@@ -309,7 +316,7 @@ export class Board {
     if (c.isDrawingMode) {
       const brush = new PencilBrush(c)
       if (t === 'eraser') {
-        brush.color = 'rgba(148, 163, 184, 0.55)' // preview only; the finished stroke cuts (see before:path:created)
+        brush.color = 'rgba(148, 163, 184, 0.55)' // preview only; the finished stroke makes holes (see erase)
         brush.width = Math.max(16, this.width * 5)
       } else {
         brush.color = t === 'marker' ? this.markerColor() : this.color
@@ -1217,6 +1224,23 @@ export class Board {
     return '#' + [r, g, b].map((n) => n.toString(16).padStart(2, '0')).join('')
   }
 
+  /** Rubs a stroke out of what is under it in the current layer; what is pinned, or came with the lesson (for the student), stays */
+  private erase(stroke: Path) {
+    const slide = this.pressSlide ?? undefined
+    const layer = this.targetLayer(slide)
+    const under = (this.canvas.getObjects() as Obj[]).filter(
+      (o) => (o.layer ?? BASE_LAYER) === layer && (!this.lesson || o.slide === (slide ?? this.lesson.slide)) && !o._pending && !isCut(o) && !this.fixed(o),
+    )
+    this.tx(() => {
+      for (const o of under) {
+        const did = rub(o, stroke)
+        if (did === 'gone') this.canvas.remove(o)
+        else if (did === 'cut') this.commit(o)
+      }
+    })
+    this.canvas.requestRenderAll()
+  }
+
   // ---------- history ----------
 
   private record(c: Change) {
@@ -1310,8 +1334,9 @@ export class Board {
       await this.apply({ op: 'del', id })
       this.onOp({ op: 'del', id })
     } else {
-      await this.apply({ op: 'mod', obj: state }) // adds it back if it's gone
-      this.onOp({ op: 'mod', obj: state })
+      const obj = { clipPath: null, ...state } // no holes in it then: none now
+      await this.apply({ op: 'mod', obj }) // adds it back if it's gone
+      this.onOp({ op: 'mod', obj })
     }
   }
 
@@ -1325,7 +1350,7 @@ export class Board {
         const after = this.serialize(o)
         this.record({ id: o.id, before: this.known.get(o.id) ?? null, after })
         this.known.set(o.id, after)
-        this.onOp({ op: 'mod', obj: after })
+        this.onOp({ op: 'mod', obj: { clipPath: null, ...after } })
       }
     })
   }
@@ -1334,7 +1359,10 @@ export class Board {
   private sendLive(target: FabricObject) {
     if (this.applying || !target) return
     const objs = (target instanceof ActiveSelection ? target.getObjects() : [target]) as Obj[]
-    for (const o of objs) if (!o._pending && o.id) this.onOp({ op: 'mod', obj: this.serialize(o) })
+    for (const o of objs) if (!o._pending && o.id) {
+      const { clipPath: _, ...obj } = this.serialize(o) // holes don't change while dragging
+      this.onOp({ op: 'mod', obj })
+    }
   }
 
   // ---------- selection actions ----------
@@ -1468,7 +1496,9 @@ export class Board {
     let objs: FabricObject[] = []
     this.tx(() => {
       c.remove(g)
+      const holes = handDown(g)
       objs = g.removeAll()
+      holes(objs)
       const { slide, layer, fromLesson, drag, secret } = g as Obj
       for (const o of objs) Object.assign(o, { slide, layer, fromLesson, drag, secret })
       c.add(...objs)
@@ -1902,7 +1932,16 @@ export class Board {
       this.applying = false
     } else if (op.op === 'mod') {
       const o = this.find(op.obj.id)
-      if (!o) return this.apply({ op: 'add', obj: op.obj })
+      if (!o) {
+        const { clipPath, ...obj } = op.obj
+        return this.apply({ op: 'add', obj: clipPath ? op.obj : obj })
+      }
+      // holes the eraser made: null — none, not mentioned — as they are
+      if ('clipPath' in op.obj && JSON.stringify(op.obj.clipPath ?? null) !== JSON.stringify(this.known.get(op.obj.id)?.clipPath ?? null)) {
+        const mask = op.obj.clipPath ? (await util.enlivenObjects<FabricObject>([op.obj.clipPath]))[0] : undefined
+        o.clipPath = mask
+        o.set('dirty', true)
+      }
       if (o instanceof IText && o.isEditing) return
       if (c.getActiveObjects().includes(o)) c.discardActiveObject()
       const props = { ...op.obj }
