@@ -124,7 +124,8 @@ export async function readLesson(file: Blob, page: { w: number; h: number }): Pr
   const blocks: Block[] = []
   const media: Record<string, Uint8Array> = {}
   for (const [n, block] of (lesson.blocks as Json[]).entries()) {
-    const { slides: inBlock, scene, ...rest } = block as { slides?: Json[]; scene?: Json }
+    // `task`: lessons made before 11.12.2026 have it; the format no longer does
+    const { slides: inBlock, scene, task: _task, ...rest } = block as { slides?: Json[]; scene?: Json; task?: unknown }
     const slides: Json[] = Array.isArray(inBlock) ? inBlock : scene ? [scene] : []
     if (staged && !slides.length) slides.push({}) // a stage without slides: an empty one to write on
     const stage: Stage = { id: rid(), title: String((block as Json).title ?? '').trim() || `Этап ${n + 1}`, slides: [] }
