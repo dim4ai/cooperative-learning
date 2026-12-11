@@ -15,9 +15,9 @@ import { HomeLink, leavingOnPurpose } from './HomeLink'
 function emptyBlock(type: BlockType): LessonBlock {
   const base = { id: nanoid(), type, duration: 10, title: BLOCK_LABELS[type], teacherNote: '', attachments: [] }
   if (type === 'group') return { ...base, type: 'group' }
-  if (type === 'pairs') return { ...base, type: 'pairs', task: '', technique: '' }
-  if (type === 'fours') return { ...base, type: 'fours', task: '', technique: '' }
-  return { ...base, type: 'individual', task: '' }
+  if (type === 'pairs') return { ...base, type: 'pairs', technique: '' }
+  if (type === 'fours') return { ...base, type: 'fours', technique: '' }
+  return { ...base, type: 'individual' }
 }
 
 function emptyMeta(): LessonMeta {
