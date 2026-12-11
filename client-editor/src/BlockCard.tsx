@@ -49,7 +49,6 @@ export function BlockCard({ block, earlier, media, onAddMedia, onChange, onUpdat
   }
 
   const hasTask = block.type === 'individual' || block.type === 'pairs' || block.type === 'fours'
-  const oldTask = (block as { task?: string }).task
   const hasTechnique = block.type === 'pairs' || block.type === 'fours'
 
   return (
@@ -109,18 +108,6 @@ export function BlockCard({ block, earlier, media, onAddMedia, onChange, onUpdat
           style={{ ...inputStyle, width: 80 }}
         />
       </Field>
-
-      {/* The task is written on the sheet itself; only lessons made before that still carry it as a text */}
-      {hasTask && !!oldTask?.trim() && (
-        <Field label="Задание из старой версии урока (видят ученики)">
-          <div data-testid="old-task" style={{ ...inputStyle, whiteSpace: 'pre-wrap', userSelect: 'text' }}>{oldTask}</div>
-          <button data-testid="old-task-remove" onClick={() => {
-            if (confirm('Убрать текст задания из этапа? Если он нужен, сначала скопируйте его на лист.')) onChange({ ...block, task: undefined } as LessonBlock)
-          }} style={{ marginTop: 6, padding: '4px 12px', borderRadius: 4, border: '1px solid #d1d5db', background: '#fff', color: '#374151', fontSize: 12 }}>
-            Убрать
-          </button>
-        </Field>
-      )}
 
       {hasTask && earlier.length > 0 && (
         <Field label="Доски с прошлых этапов (видят ученики)">

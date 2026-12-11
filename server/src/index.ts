@@ -1134,7 +1134,7 @@ function teacherSlidesState(lesson: LessonRuntime) {
 function studentSlidesView(lesson: LessonRuntime) {
   const s = studentScenes(lesson.material, lesson.slides);
   const block = lesson.material?.blocks.find(b => b.id === lesson.block);
-  const work = block && WORK_STAGES.includes(block.type) ? { task: block.task, readOnly: block.sheetReadOnly } : {};
+  const work = block && WORK_STAGES.includes(block.type) ? { readOnly: block.sheetReadOnly } : {};
   if (!s) return { active: false, ...work };
   return {
     ...work,
@@ -1264,7 +1264,7 @@ function resumeBlock(lesson: LessonRuntime, blockId: string) {
   pushBoards(lesson);
 }
 
-function addLiveBlock(lesson: LessonRuntime, b: { type?: unknown; title?: unknown; task?: unknown; minutes?: unknown; board?: unknown; poll?: unknown }): Block | null {
+function addLiveBlock(lesson: LessonRuntime, b: { type?: unknown; title?: unknown; minutes?: unknown; board?: unknown; poll?: unknown }): Block | null {
   if (typeof b.type !== 'string' || !LIVE_TYPES.includes(b.type)) return null;
   const poll = b.type === 'poll' ? parsePoll(b.poll) : undefined;
   if (poll === null) return null;
@@ -1272,7 +1272,7 @@ function addLiveBlock(lesson: LessonRuntime, b: { type?: unknown; title?: unknow
   const minutes = typeof b.minutes === 'number' && Number.isInteger(b.minutes) && b.minutes >= 1 && b.minutes <= 120 ? b.minutes : null;
   const block: Block = {
     id: `live-${Date.now().toString(36)}-${++liveSeq}`, type: b.type, title: text(b.title, 120) || LIVE_TITLES[b.type],
-    task: b.type === 'group' || poll ? '' : text(b.task, 2000), sheetReadOnly: false, boardsFrom: [], duration: minutes, slides: [],
+    sheetReadOnly: false, boardsFrom: [], duration: minutes, slides: [],
     ...(poll ? { poll } : {}),
   };
   // the teacher's starting board for every room: whole or not at all
@@ -2274,7 +2274,7 @@ io.on('connection', async (socket) => {
     });
 
     // A task the lesson file doesn't have: into the plan after the running one, and started at once if asked
-    socket.on('block:add', async (b: { type?: unknown; title?: unknown; task?: unknown; minutes?: unknown; board?: unknown; poll?: unknown; start?: unknown } = {}, ack?: unknown) => {
+    socket.on('block:add', async (b: { type?: unknown; title?: unknown; minutes?: unknown; board?: unknown; poll?: unknown; start?: unknown } = {}, ack?: unknown) => {
       if (role !== 'teacher') return;
       const block = addLiveBlock(lesson, b ?? {});
       if (typeof ack === 'function') ack({ ok: !!block });

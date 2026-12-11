@@ -103,7 +103,7 @@ export default function App() {
     const b = blocks.find(x => x.id === id)
     if (!b) return
     const slides = b.slides ?? []
-    const filled = slides.some(s => s.objects.length) || !!(b as { task?: string }).task?.trim()
+    const filled = slides.some(s => s.objects.length)
     const what = slides.length ? ` со всеми слайдами (${slides.length})` : ''
     if (filled && !confirm(`Удалить этап «${b.title || BLOCK_LABELS[b.type]}»${what}? Вернуть его будет нельзя.`)) return
     setBlocks(prev => prev.filter(b => b.id !== id))

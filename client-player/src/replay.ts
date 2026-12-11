@@ -35,7 +35,7 @@ export interface MediaInfo { hash: string; size: number; type: string }
 export type SlidesView = (
   | { active: false }
   | { active: true; index: number; count: number; scene: Scene; next: Scene | null; media: Record<string, MediaInfo> }
-) & { task?: string; readOnly?: boolean }
+) & { readOnly?: boolean }
 
 export interface Poll { question: string; options: string[]; myVote: number | null }
 

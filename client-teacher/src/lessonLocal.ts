@@ -11,7 +11,6 @@ export interface LocalBlock {
   id: string; type: string; title: string; slides: Scene[];
   /** The teacher's own: never leave this browser */
   teacherNote: string;
-  task: string;
   sheetReadOnly: boolean;
   /** earlier work blocks whose boards students may look at in this one */
   boardsFrom: string[];
@@ -60,7 +59,6 @@ export async function readLesson(file: Blob): Promise<LocalLesson> {
   const blocks: LocalBlock[] = raw.blocks.map(b => ({
     id: String(b.id), type: String(b.type ?? ''), title: String(b.title ?? ''),
     teacherNote: typeof b.teacherNote === 'string' ? b.teacherNote : '',
-    task: typeof b.task === 'string' ? b.task : '',
     sheetReadOnly: b.sheetReadOnly === true,
     boardsFrom: Array.isArray(b.boardsFrom) ? b.boardsFrom.filter((x: unknown): x is string => typeof x === 'string') : [],
     duration: typeof b.duration === 'number' ? b.duration : null,
@@ -93,8 +91,8 @@ export function releaseLesson(l: LocalLesson | null) {
 
 /** What the server gets: structure and catalog, no media */
 export function lessonForServer(l: LocalLesson) {
-  const blocks = l.blocks.map(({ id, type, title, task, sheetReadOnly, boardsFrom, duration, slides }) => ({
-    id, type, title, task, sheetReadOnly, boardsFrom, duration,
+  const blocks = l.blocks.map(({ id, type, title, sheetReadOnly, boardsFrom, duration, slides }) => ({
+    id, type, title, sheetReadOnly, boardsFrom, duration,
     slides: slides.map(({ note: _note, ...scene }) => scene), // notes are the teacher's own
   }));
   return { id: l.id, title: l.title, blocks, media: l.catalog };

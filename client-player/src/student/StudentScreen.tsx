@@ -198,10 +198,6 @@ function WorkBoard({ c }: { c: Ctx }) {
   const v = c.view.slides
   return (
     <div style={{ height: '100%', display: 'flex', flexDirection: 'column', gap: 6 }}>
-      {v.task && <div style={{
-        flexShrink: 0, maxHeight: '30%', overflowY: 'auto', padding: '8px 12px', whiteSpace: 'pre-wrap',
-        fontSize: 15, lineHeight: 1.4, color: '#222', background: '#f1f5fb', borderRadius: 6,
-      }}>{v.task}</div>}
       <div style={{ flex: 1, minHeight: 0 }}><SharedBoard c={c} readOnly={v.readOnly} /></div>
     </div>
   )

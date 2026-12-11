@@ -137,9 +137,8 @@ function VoiceMic({ on }: { on: boolean }) {
   return null;
 }
 
-/** task: the block's task, shown above the sheet as the students see it */
-function TeacherPairContent({ onLeave, sheet, task, quiet, onReveal }: {
-  onLeave: () => void; sheet: ReactNode; task?: string;
+function TeacherPairContent({ onLeave, sheet, quiet, onReveal }: {
+  onLeave: () => void; sheet: ReactNode;
   quiet?: boolean; onReveal?: () => void;
 }) {
   // with placeholders: without video everyone still gets a tile with their name
@@ -147,7 +146,7 @@ function TeacherPairContent({ onLeave, sheet, task, quiet, onReveal }: {
 
   return (
     <div style={{ height: '100%', display: 'flex', overflow: 'hidden', position: 'relative' }}>
-      {/* Board, with the task above it as the students have it */}
+      {/* Board */}
       <div style={{ flex: 1, overflow: 'hidden', display: 'flex', flexDirection: 'column', gap: 6 }}>
         {quiet && (
           <div data-testid="quiet-bar" style={{
@@ -160,12 +159,6 @@ function TeacherPairContent({ onLeave, sheet, task, quiet, onReveal }: {
               color: '#3d5a2e', cursor: 'pointer', fontSize: 13,
             }}>Войти открыто</button>
           </div>
-        )}
-        {task && (
-          <div data-testid="room-task" style={{
-            flexShrink: 0, maxHeight: '30%', overflowY: 'auto', padding: '8px 12px', whiteSpace: 'pre-wrap', margin: '6px 6px 0',
-            fontSize: 15, lineHeight: 1.4, color: '#222', background: '#f1f5fb', borderRadius: 6, textAlign: 'left',
-          }}>{task}</div>
         )}
         <div style={{ flex: 1, minHeight: 0 }}>{sheet}</div>
       </div>
@@ -897,8 +890,7 @@ export default function App() {
         <div style={{ flex: 1, overflow: 'hidden' }}>
           {preview ? <LessonPreview slides={slides} /> : inSmallRoom
             ? <TeacherPairContent onLeave={() => socket.emit('leavePair')} sheet={<ExplainBoard slides={slides} readOnly={livekit?.quiet} />}
-              quiet={livekit?.quiet} onReveal={() => socket.emit('revealSelf')}
-              task={state.stage === 'group' ? undefined : (slides.material ?? slides.local)?.blocks.find(b => b.id === slides.state.block)?.task} />
+              quiet={livekit?.quiet} onReveal={() => socket.emit('revealSelf')} />
             : <StudentGrid activity={activity} students={students} stage={state.stage} atDesks={state.atDesks} seats={seats} hasLivekit={!!livekit} groupMode={groupMode} callingRooms={callingRooms} onJoinPair={(room, toTalk) => { socket.emit('joinPair', {
                 room,
                 // a group at work isn't disturbed: the teacher comes in unseen and unheard unless called
@@ -910,7 +902,7 @@ export default function App() {
         </div>
       </div>
 
-      {/* at a group's board the task is over the board already: the notes would only take room there */}
+      {/* at a group's board the notes would only take room */}
       {state.stage !== 'waiting' && !inSmallRoom && (
         <div data-testid="right-panel" style={{
           width: 'min(270px, 26vw)', flexShrink: 0, padding: 14, boxSizing: 'border-box', borderLeft: '1px solid #e5e5e5',

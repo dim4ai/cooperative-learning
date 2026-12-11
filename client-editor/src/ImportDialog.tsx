@@ -63,9 +63,6 @@ export function ImportDialog({ source, after, onInsert, onClose }: Props) {
                     {BLOCK_LABELS[b.type]} · {b.duration} мин{b.slides?.length ? ` · ${b.slides.length} ${b.type === 'group' ? 'сл.' : 'л.'}` : ''}
                   </div>
                   <div style={{ fontSize: 14, fontWeight: 500 }}>{b.title}</div>
-                  {'task' in b && b.task && (
-                    <div style={{ fontSize: 12, color: '#4b5563', whiteSpace: 'pre-line', maxHeight: 54, overflow: 'hidden', marginTop: 2 }}>{b.task}</div>
-                  )}
                   {!!b.slides?.length && (
                     <div style={{ display: 'flex', gap: 6, marginTop: 6, overflowX: 'auto' }}>
                       {b.slides.map(s => <Thumb key={s.id} scene={s} media={source.media} />)}

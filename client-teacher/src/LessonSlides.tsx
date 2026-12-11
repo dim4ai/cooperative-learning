@@ -17,7 +17,7 @@ import { serveMedia } from './mediaShare';
 
 const API = import.meta.env.VITE_API_URL;
 
-export interface MaterialBlock { id: string; type: string; title: string; slides?: Scene[]; teacherNote?: string; task?: string; duration?: number | null }
+export interface MaterialBlock { id: string; type: string; title: string; slides?: Scene[]; teacherNote?: string; duration?: number | null }
 /** The lesson as the server knows it */
 export interface Material { id: string; title: string; blocks: MaterialBlock[] }
 /** A task the teacher added during the lesson (server: addLiveBlock); without a file the material is only these */
@@ -241,10 +241,6 @@ export function BlockNotes({ slides }: { slides: TeacherSlides }) {
   const added = material.blocks.find(b => b.id === state.block && isLiveBlock(b));
   if (added) return (
     <div data-testid="block-notes" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-      {added.task && <div>
-        <div style={noteLabel}>Задание</div>
-        <div data-testid="block-task" style={noteText}>{added.task}</div>
-      </div>}
       <div style={{ fontSize: 12, color: '#777' }}>Добавлено по ходу урока.</div>
     </div>
   );
@@ -259,10 +255,6 @@ export function BlockNotes({ slides }: { slides: TeacherSlides }) {
         <button onClick={() => socket.emit('slides:goto', { index: state.index - 1 })} disabled={state.index === 0} style={navBtn} title="Предыдущий лист">←</button>
         <span data-testid="sheet-counter">{state.index + 1} / {block.slides.length}</span>
         <button onClick={() => socket.emit('slides:goto', { index: state.index + 1 })} disabled={state.index >= block.slides.length - 1} style={navBtn} title="Следующий лист">→</button>
-      </div>}
-      {block.task && <div>
-        <div style={noteLabel}>Задание</div>
-        <div data-testid="block-task" style={noteText}>{block.task}</div>
       </div>}
       <div>
         <div style={noteLabel}>Заметка учителю</div>
@@ -465,13 +457,6 @@ export function LessonPreview({ slides: teacherSlides }: { slides: TeacherSlides
           </>) : <span>В этом блоке нет слайдов</span>}
           <span style={{ marginLeft: 'auto', color: '#888', fontSize: 12 }}>← → слайды, ↑ ↓ блоки · ученики этого не видят</span>
         </div>
-        {/* the task above the sheet, as the students will have it */}
-        {block?.task && (
-          <div data-testid="preview-task" style={{
-            flexShrink: 0, maxHeight: '30%', overflowY: 'auto', padding: '8px 12px', whiteSpace: 'pre-wrap', margin: '0 12px 8px',
-            fontSize: 15, lineHeight: 1.4, color: '#222', background: '#f1f5fb', borderRadius: 6,
-          }}>{block.task}</div>
-        )}
         <div ref={hostRef} style={{ flex: 1, minHeight: 0, display: 'flex', alignItems: 'flex-start', justifyContent: 'center', padding: '0 12px 12px' }}>
           {scene && width > 0 && (
             <div style={{ width, boxShadow: '0 1px 6px rgba(0,0,0,0.15)', background: '#fff' }}>

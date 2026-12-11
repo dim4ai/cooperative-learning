@@ -36,8 +36,6 @@ export interface Block {
   id: string;
   type: string;
   title: string;
-  /** what students read above the board (work blocks) */
-  task: string;
   /** the sheet is only to look at: students can't write on it */
   sheetReadOnly: boolean;
   /** earlier work blocks whose boards students may look at here (each sees their own room's) */
@@ -113,7 +111,7 @@ export function parseMaterial(body: unknown, teacherId: number | null): Material
       .filter((s): s is Scene => !!s && typeof s === 'object' && Array.isArray((s as Scene).objects))
       // `note` is the teacher's own: students get scenes as they are here, so it must not stay
       .map(({ note: _note, ...s }: Scene & { note?: unknown }) => bakeLayers({ ...s, id: typeof s.id === 'string' && s.id ? s.id.slice(0, 64) : crypto.randomBytes(6).toString('hex') }));
-    blocks.push({ id: raw.id.slice(0, 64), type: str(raw.type, 32), title: str(raw.title, 200), task: str(raw.task, 4000), sheetReadOnly: raw.sheetReadOnly === true,
+    blocks.push({ id: raw.id.slice(0, 64), type: str(raw.type, 32), title: str(raw.title, 200), sheetReadOnly: raw.sheetReadOnly === true,
       boardsFrom: Array.isArray(raw.boardsFrom) ? raw.boardsFrom.filter((id): id is string => typeof id === 'string').slice(0, 50) : [],
       duration: typeof raw.duration === 'number' && raw.duration > 0 && raw.duration <= 240 ? raw.duration : null, slides });
   }

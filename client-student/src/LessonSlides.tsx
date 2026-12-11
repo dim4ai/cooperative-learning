@@ -18,7 +18,6 @@ export type SlidesView = (
   | { active: true; index: number; count: number; scene: Scene; next: Scene | null; media: Record<string, MediaInfo> }
 ) & {
   /** work blocks: what to do, shown above the board */
-  task?: string;
   /** work blocks: the sheet is only to look at */
   readOnly?: boolean;
 };
@@ -180,7 +179,7 @@ export function useStudentSlides(joined: boolean): StudentSlides {
   return { view, earlier, resolveEarlier, positions, resolve, loading, readyKey: `${readyKey}:${earlierReady}` };
 }
 
-/** A work block's board: the task above it, the sheet under what the group writes;
+/** A work block's board: the sheet under what the group writes;
  *  tabs with the boards of earlier stages when the lesson shows them here */
 export function WorkBoard({ slides }: { slides: StudentSlides }) {
   const { view, earlier } = slides;
@@ -188,12 +187,6 @@ export function WorkBoard({ slides }: { slides: StudentSlides }) {
   const shown = earlier.blocks.find(b => b.id === tab);
   return (
     <div style={{ height: '100%', display: 'flex', flexDirection: 'column', gap: 6 }}>
-      {view.task && (
-        <div data-testid="work-task" style={{
-          flexShrink: 0, maxHeight: '30%', overflowY: 'auto', padding: '8px 12px', whiteSpace: 'pre-wrap',
-          fontSize: 15, lineHeight: 1.4, color: '#222', background: '#f1f5fb', borderRadius: 6,
-        }}>{view.task}</div>
-      )}
       {earlier.blocks.length > 0 && (
         <div data-testid="board-tabs" style={{ flexShrink: 0, display: 'flex', flexWrap: 'wrap', gap: 4 }}>
           <BoardTab on={!shown} onClick={() => setTab(null)} testId="board-tab-now">Сейчас</BoardTab>
