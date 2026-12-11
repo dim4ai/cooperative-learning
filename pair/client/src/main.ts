@@ -510,7 +510,7 @@ async function lesson(entry: Entry, name: string) {
     dupBtn,
     btn(icons.front, 'На передний план', () => board.bringToFront()),
     btn(icons.back, 'На задний план', () => board.sendToBack()),
-    btn(icons.flip, 'Отразить', () => board.flip()),
+    btn(icons.flip, 'Отразить слева направо', () => board.flip()),
     groupBtn,
     ungroupBtn,
     ...(teacher ? [btn(icons.lock, 'Закрепить: выделяется, но не двигается', () => board.lockSelection())] : []),

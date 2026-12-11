@@ -21,6 +21,7 @@ import {
 import { MARKS, markFromDrag, type MarkKind } from './marks'
 import { SHAPES, buildShape, dragBox, type ShapeKind } from './shapes'
 import { DEFAULT_SHEET, drawPaper, pageBox, pagesOf, renderPaper, validSheet, type Sheet } from './paper'
+import { isMixed, mirror } from './mirror'
 import { slidesOf, validLesson, type Lesson } from './stages'
 import { makePdf, type PdfPage } from './pdfwrite'
 import { applyCrop, cropFrame, isCropped, uncrop } from './crop'
@@ -1406,20 +1407,29 @@ export class Board {
     this.onOp({ op: 'order', ids: this.ids() })
   }
 
-  /** Mirrors the selection left-to-right */
-  flip() {
+  /** Mirrors the selection left-to-right; letters among figures stay readable (mirror.ts) */
+  async flip() {
     const c = this.canvas
-    const objs = c.getActiveObjects()
-    if (!objs.length || this.theirsSelected) return
+    const picked = c.getActiveObjects()
+    if (!picked.length || picked.some((o) => this.fixed(o))) return
     const cx = c.getActiveObject()!.getCenterPoint().x
+    // what is inside a group is sent only with the whole group: such a group is replaced by its mirrored copy
+    const copies = new Map<FabricObject, FabricObject>()
     c.discardActiveObject() // back to board coordinates
-    for (const o of objs) {
-      const p = o.getCenterPoint()
-      o.set({ flipX: !o.flipX, angle: -o.angle })
-      o.setPositionByOrigin(new Point(2 * cx - p.x, p.y), 'center', 'center')
-      o.setCoords()
-    }
-    this.commit(...objs)
+    for (const o of picked) if (isMixed(o)) copies.set(o, await o.clone())
+    const objs = picked.map((o) => copies.get(o) ?? o)
+    mirror(objs, cx)
+    this.tx(() => {
+      for (const [old, o] of copies) {
+        const at = c.getObjects().indexOf(old)
+        delete (o as Obj).id
+        c.remove(old)
+        c.add(o)
+        c.moveObjectTo(o, at)
+      }
+      this.commit(...objs.filter((o) => ![...copies.values()].includes(o)))
+    })
+    if (copies.size) this.onOp({ op: 'order', ids: this.ids() })
     this.reselect(objs)
   }
 

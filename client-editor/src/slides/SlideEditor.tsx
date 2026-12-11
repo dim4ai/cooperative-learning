@@ -22,6 +22,7 @@ import { RICH_DEFAULT, buildRich, rememberRichLook, richStart, htmlFromText, ric
 import { RichEditor } from './RichEditor'
 import { applyCrop, cropFrame, isCropped, uncrop } from './crop'
 import { loadInto } from './render'
+import { mirror } from './mirror'
 import { mapObjects, normalizeLayers, type SlideLayer } from './model'
 import { CLIP_MIME, getClip, setClip } from './clipboard'
 import type { FormulaSpec, RenderedFormula } from './formula'
@@ -861,6 +862,19 @@ export function SlideEditor(props: Props) {
     batch(() => {
       fc.discardActiveObject()
       fc.remove(...objs)
+    })
+  }
+
+  /** Mirrored left to right; letters among figures stay readable (mirror.ts) */
+  function flipSelection() {
+    const fc = fcRef.current!
+    const sel = fc.getActiveObjects() as Obj[]
+    if (!sel.length) return
+    const cx = fc.getActiveObject()!.getCenterPoint().x
+    batch(() => {
+      fc.discardActiveObject() // children back to slide coordinates
+      mirror(sel, cx)
+      selectObjects(sel)
     })
   }
 
@@ -1732,7 +1746,7 @@ export function SlideEditor(props: Props) {
     }
     const fresh = buildMark(kind, w, MARKS[kind].drag === 'line' ? m.h : h, st) as Obj
     const c = o.getCenterPoint()
-    fresh.set({ left: c.x, top: c.y, angle: o.angle, opacity: o.opacity })
+    fresh.set({ left: c.x, top: c.y, angle: o.angle, flipX: o.flipX, flipY: o.flipY, opacity: o.opacity })
     Object.assign(fresh, { uid: o.uid, layer: o.layer, name: o.name, pinned: o.pinned, studentHidden: o.studentHidden, studentDraggable: o.studentDraggable, clipPath: o.clipPath })
     batch(() => {
       const i = fc.getObjects().indexOf(o)
@@ -1987,6 +2001,7 @@ export function SlideEditor(props: Props) {
                 { items: ALIGN.filter(a => !a.many).map(a => ({ key: a.key, icon: a.icon, label: a.label, onClick: () => align(a.key) })) },
                 ...(active.length > 2 ? [{ items: ALIGN.filter(a => a.many).map(a => ({ key: a.key, icon: a.icon, label: a.label, title: 'Крайние остаются на месте, остальные — с равными промежутками', onClick: () => align(a.key) })) }] : []),
               ]} />
+              <Tool onClick={flipSelection} title="Отразить слева направо. Буквы рядом с фигурами остаются читаемыми">◭ Отразить</Tool>
               <Tool onClick={groupSelection} title="Сгруппировать: станут одним объектом (Ctrl+G)">▦ Сгруппировать</Tool>
               <Tool onClick={invertSelection} title="Инвертировать выбор: невыбранные станут выбранными">⇄</Tool>
               <Tool onClick={duplicate} title="Дублировать (Ctrl+D)">⧉ Дублировать</Tool>
@@ -2096,6 +2111,7 @@ export function SlideEditor(props: Props) {
                 { items: ALIGN.filter(a => !a.many).map(a => ({ key: a.key, icon: a.icon, label: a.label, onClick: () => align(a.key) })) },
                 ...(false ? [{ items: ALIGN.filter(a => a.many).map(a => ({ key: a.key, icon: a.icon, label: a.label, title: 'Крайние остаются на месте, остальные — с равными промежутками', onClick: () => align(a.key) })) }] : []),
               ]} />
+              {!one.table && <Tool onClick={flipSelection} title="Отразить слева направо. Буквы рядом с фигурами остаются читаемыми">◭</Tool>}
               <LayerMenu layers={layersRef.current} value={one.layer} onLayer={id => toLayer([one], id)} onMove={to => move(one, to)} />
               <Tool onClick={invertSelection} title="Инвертировать выбор: невыбранные станут выбранными">⇄</Tool>
               <Tool onClick={duplicate} title="Дублировать (Ctrl+D)">⧉</Tool>
