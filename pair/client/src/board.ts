@@ -1871,12 +1871,22 @@ export class Board {
   contents() {
     const { w, h } = pageBox(this.sheet)
     return (this.canvas.getObjects() as Obj[])
-      .filter((o) => !o._pending)
+      .filter((o) => !o._pending && (this.isTeacher || !this.concealed(o)))
       .map((o) => {
         const r = o.getBoundingRect()
         const page: [number, number] = [Math.floor((r.left + r.width / 2) / w), Math.floor((r.top + r.height / 2) / h)]
-        return { obj: { ...this.serialize(o), layer: o.layer ?? BASE_LAYER }, page }
+        const obj: State = { ...this.serialize(o), layer: o.layer ?? BASE_LAYER }
+        if (!this.isTeacher) delete obj.secret // in the student's file everything shows
+        return { obj, page }
       })
+  }
+
+  /** The layers to save; the student's copy has none that are hidden from them, unless something there was opened */
+  layersToSave(): Layer[] {
+    if (this.isTeacher) return this.layers
+    return this.layers
+      .filter((l) => !l.studentHidden || (this.canvas.getObjects() as Obj[]).some((o) => (o.layer ?? BASE_LAYER) === l.id && !this.concealed(o)))
+      .map(({ studentHidden: _, ...l }) => l)
   }
 
   private bookmarksChanged() {

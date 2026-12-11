@@ -97,6 +97,8 @@ export function lessonBar(o: {
   popover: (button: HTMLElement, fill: (pop: HTMLElement) => void) => () => void
   closePops: () => void
   turn: (slideId: string) => void
+  /** the teacher is here and leads */
+  led: () => boolean
 }) {
   const { board, app, teacher, btn } = o
   const el = document.createElement('div')
@@ -111,7 +113,7 @@ export function lessonBar(o: {
     const stage = L.stages.findIndex((s) => s.slides.some((p) => p.id === L.slide))
     return { L, all, at, stage }
   }
-  const may = () => !!board.lesson && (teacher || board.lesson.free)
+  const may = () => !!board.lesson && (teacher || board.lesson.free || !o.led())
   const step = (d: number) => {
     const s = spot()
     const to = s?.all[s.at + d]
