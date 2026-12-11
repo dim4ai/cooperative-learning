@@ -1103,6 +1103,19 @@ button.primary:hover {
   width: min(1000px, 100%);
 }
 
+.leave-card {
+  width: min(620px, 100%);
+}
+
+.leave-card p {
+  margin: 16px;
+}
+
+.leave-card .primary {
+  width: auto;
+  margin: 0;
+}
+
 .modal-head,
 .modal-foot {
   display: flex;

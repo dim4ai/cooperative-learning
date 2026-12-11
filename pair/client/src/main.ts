@@ -1,5 +1,5 @@
 import './style.css'
-import { Board, isShape, throttle, type TextStyle, type Tool } from './board'
+import { Board, isShape, throttle, type Op, type TextStyle, type Tool } from './board'
 import { Peers, type LinkState } from './peers'
 import type { PeerInfo } from './signaling'
 import { icons } from './icons'
@@ -893,12 +893,21 @@ async function lesson(entry: Entry, name: string) {
   }
   /** the name of the lesson opened last: saving offers it */
   let lessonTitle = ''
+  /** something on the board changed since it was last saved or opened (by either of the two) */
+  let unsaved = false
+  const noteChange = (op: Op) => {
+    if (op.op === 'sync' ? op.objs.length : op.op !== 'slide' && op.op !== 'free') unsaved = true
+  }
   /**
    * Saves the board as a lesson file, to open later and go on. Where the browser can, the teacher picks
    * the name and the folder; otherwise it downloads. The student's copy leaves out what is hidden from them.
+   * Tells whether it was saved.
    */
-  async function saveLesson() {
-    if (!board.lesson && !board.canvas.getObjects().length) return say('Доска пуста')
+  async function saveLesson(): Promise<boolean> {
+    if (!board.lesson && !board.canvas.getObjects().length) {
+      say('Доска пуста')
+      return false
+    }
     const stamp = new Date().toLocaleDateString('ru-RU')
     const suggested = `${(lessonTitle || `Урок ${stamp}`).replace(/[\\/:*?"<>|\u0000-\u001f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80).trim()}.colesson`
     const pick = (window as unknown as { showSaveFilePicker?: (o: unknown) => Promise<FileSystemFileHandle> }).showSaveFilePicker
@@ -907,7 +916,7 @@ async function lesson(entry: Entry, name: string) {
       try {
         handle = await pick({ suggestedName: suggested, types: [{ description: 'Урок', accept: { 'application/vnd.colearn.lesson+zip': ['.colesson'] } }] })
       } catch (err) {
-        if ((err as Error).name === 'AbortError') return
+        if ((err as Error).name === 'AbortError') return false
         handle = null // not allowed here: download instead
       }
     }
@@ -917,6 +926,7 @@ async function lesson(entry: Entry, name: string) {
       const { writeLesson } = await import('./lesson')
       const hidden = new Set(teacher ? [] : board.layers.filter((l) => l.studentHidden).map((l) => l.id))
       const title = name.replace(/\.colesson$/i, '')
+      unsaved = false // what changes from here on isn't in the file
       const blob = await writeLesson({
         title,
         items: board.contents(hidden),
@@ -938,9 +948,12 @@ async function lesson(entry: Entry, name: string) {
       }
       lessonTitle = title
       say(`Урок сохранён: ${name}. Открыть его снова — «Открыть урок…»`, 6000)
+      return true
     } catch (err) {
+      unsaved = true
       console.warn(err)
       say('Не удалось сохранить урок')
+      return false
     }
   }
   $<HTMLInputElement>('#open').addEventListener('change', (e) => {
@@ -987,6 +1000,7 @@ async function lesson(entry: Entry, name: string) {
         note = 'Доска открыта'
         if (got.landscape !== board.sheet.landscape) note += `. Она ${got.landscape ? 'альбомная' : 'книжная'}: лист можно поменять в настройках листа`
       }
+      unsaved = !lessonFile // it is in a file already (a board from elsewhere isn't, as a lesson)
       if (!n) note = 'В файле ничего нет'
       say(had ? `${note}. Прежняя доска вернётся по Ctrl+Z` : note, 6000)
     } catch (err) {
@@ -1500,6 +1514,7 @@ async function lesson(entry: Entry, name: string) {
       }
       // the teacher's sheet wins when two boards meet
       if (msg.op === 'sync' && teacher && !peer.teacher) delete msg.sheet
+      noteChange(msg)
       board.receive(msg)
     },
     gone: (peer) => {
@@ -1519,14 +1534,63 @@ async function lesson(entry: Entry, name: string) {
   refreshStatus()
 
   if (import.meta.env.DEV) Object.assign(window, { peers })
-  board.onOp = (op) => peers.broadcast(op)
+  board.onOp = (op) => {
+    noteChange(op)
+    peers.broadcast(op)
+  }
   board.onCursor = (x, y) => peers.broadcastVolatile({ op: 'cur', x, y })
   board.onLaser = (x, y, s) => {
     laser.add('me', x, y, s)
     peers.broadcastVolatile({ op: 'laser', x, y, s })
   }
 
+  /** The board lives only in the two browsers: the teacher is asked whether to keep it. Resolves to whether to leave. */
+  function mayLeave(): Promise<boolean> {
+    const empty = !board.lesson && !board.canvas.getObjects().length
+    if (!teacher || !unsaved || empty) return Promise.resolve(true)
+    return new Promise((done) => {
+      const overlay = el('div', { class: 'modal', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'leave-ask' })
+      overlay.innerHTML = `<div class="modal-card leave-card">
+          <div class="modal-head"><b id="leave-ask">Сохранить урок?</b></div>
+          <p>Доска нигде больше не хранится. Сохраните её в файл, чтобы потом открыть и продолжить.</p>
+          <div class="modal-foot">
+            <button class="secondary" data-stay>Остаться</button><div class="grow"></div>
+            <button class="secondary" data-drop>Выйти без сохранения</button>
+            <button class="primary" data-save>Сохранить и выйти</button>
+          </div>
+        </div>`
+      const close = (leave: boolean) => {
+        overlay.remove()
+        done(leave)
+      }
+      const save = overlay.querySelector<HTMLButtonElement>('[data-save]')!
+      overlay.querySelector('[data-stay]')!.addEventListener('click', () => close(false))
+      overlay.querySelector('[data-drop]')!.addEventListener('click', () => close(true))
+      save.addEventListener('click', async () => {
+        save.disabled = true
+        close(await saveLesson()) // not saved, or changed their mind about where: still in the lesson
+      })
+      overlay.addEventListener('pointerdown', (e) => e.target === overlay && close(false))
+      overlay.addEventListener('keydown', (e) => {
+        e.stopPropagation() // the board's keys
+        if (e.key === 'Escape') close(false)
+        if (e.key === 'Tab') {
+          const all = [...overlay.querySelectorAll('button')]
+          const last = e.shiftKey ? all[0] : all[all.length - 1]
+          if (document.activeElement !== last) return
+          e.preventDefault()
+          all[e.shiftKey ? all.length - 1 : 0].focus()
+        }
+      })
+      document.body.append(overlay)
+      save.focus()
+    })
+  }
+
   leaveBtn.addEventListener('click', async () => {
+    if (document.querySelector('.modal')) return
+    board.canvas.discardActiveObject() // a text being typed is finished
+    if (!(await mayLeave())) return
     await recorder.stop()
     peers.leave()
     local?.getTracks().forEach((t) => t.stop())
