@@ -191,10 +191,31 @@ app.post('/lessons', requireAuth, async (req: AuthedRequest, res) => {
   const requested = (req.body as { videoMode?: unknown } | undefined)?.videoMode;
   const videoMode: VideoMode = safeVideoMode(VIDEO_MODES.includes(requested as VideoMode) ? requested as VideoMode : 'teacherSees');
   // The class's code from the last time: the same group comes in by the same code
-  const { reuse, strict } = (req.body ?? {}) as { reuse?: unknown; strict?: unknown };
+  const { reuse, strict, endOthers } = (req.body ?? {}) as { reuse?: unknown; strict?: unknown; endOthers?: unknown };
+  // One lesson at a time: another one still going is ended only when the teacher says so
+  const busy = (except?: string) => {
+    const others = liveLessonsOf(req.teacherId!, except);
+    if (!others.length) return false;
+    if (endOthers !== true) {
+      const [code, l] = others[0];
+      res.status(409).json({ error: 'teaching elsewhere', code, students: socketsOf(l, 'student').length });
+      return true;
+    }
+    for (const [code, l] of others) {
+      // the teacher's other tab, if it's still in there, is told why the lesson is gone
+      for (const id of socketsOf(l, 'teacher')) {
+        const s = io.sockets.sockets.get(id);
+        s?.emit('lessonError', { error: 'teaching elsewhere' });
+        s?.disconnect(true);
+      }
+      endLesson(code, l, 'the teacher started another lesson');
+    }
+    return false;
+  };
   if (typeof reuse === 'string' && reuse.length <= 40) {
     const old = await getLessonByCode(reuse).catch(() => null);
     if (old && old.teacherId === req.teacherId && !demos.has(old.code)) {
+      if (busy(old.code)) return;
       const live = lessons.get(old.code);
       if (live && !live.ended) { res.json({ lesson: old, reused: true }); return; } // still on: just back in
       const full = realLessonRefusal(videoMode);
@@ -207,6 +228,7 @@ app.post('/lessons', requireAuth, async (req: AuthedRequest, res) => {
     // A typed code that isn't this teacher's: no new lesson in its place, joining tells why
     if (strict === true) { res.status(404).json({ error: 'not reusable' }); return; }
   }
+  if (busy()) return;
   const full = realLessonRefusal(videoMode);
   if (full) { res.status(429).json({ error: full }); return; }
   const lesson = await createLesson(req.teacherId!, videoMode).catch(e => e as Error);
@@ -636,6 +658,12 @@ const isUuid = (v: unknown): v is string =>
 // (they come back empty — seating, boards and material start over); only lessons that
 // actually have people in them count against the limit.
 const MAX_OPEN_LESSONS_PER_TEACHER = Number(process.env.MAX_OPEN_LESSONS_PER_TEACHER) || 5;
+
+/** The teacher's lessons that are going on now: not ended, and someone is in (demo lessons aside) */
+function liveLessonsOf(teacherId: number, except?: string): [string, LessonRuntime][] {
+  return [...lessons.entries()].filter(([c, l]) =>
+    l.teacherId === teacherId && c !== except && !l.ended && !l.afterUntil && !demos.has(c) && !isEmpty(c, l));
+}
 
 /** Nobody connected, including sockets still in the middle of joining */
 function isEmpty(code: string, lesson: LessonRuntime): boolean {
@@ -2001,6 +2029,12 @@ io.on('connection', async (socket) => {
     }
     if (dbLesson.teacherId !== null && dbLesson.teacherId !== teacherId) {
       socket.emit('lessonError', { error: 'not your lesson' });
+      socket.disconnect(true);
+      return;
+    }
+    // One lesson at a time: switching goes through «start» (POST /lessons), which asks the teacher
+    if (liveLessonsOf(teacherId, dbLesson.code).length) {
+      socket.emit('lessonError', { error: 'teaching elsewhere' });
       socket.disconnect(true);
       return;
     }

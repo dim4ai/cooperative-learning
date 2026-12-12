@@ -81,19 +81,26 @@ export function MediaSetup({ token, initial, error: lessonError, onJoin, onUnaut
   }, [classCode, prefilled]);
 
   const start = (reuse?: string) => createNew(reuse);
+  // Another lesson of this account is going on: one at a time, so starting this one ends that one
+  const [busy, setBusy] = useState<{ code: string; students: number; reuse?: string } | null>(null);
 
-  async function createNew(reuse?: string) {
+  async function createNew(reuse?: string, endOthers = false) {
     setCreating(true);
     setCreateError('');
+    setBusy(null);
     try {
       const res = await fetch(`${import.meta.env.VITE_API_URL}/lessons`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-        body: JSON.stringify(reuse ? { videoMode, reuse, strict: true } : { videoMode }),
+        body: JSON.stringify({ videoMode, ...(reuse ? { reuse, strict: true } : {}), ...(endOthers ? { endOthers } : {}) }),
       });
       if (res.status === 401) { onUnauthorized(); return; }
       if (reuse && res.status === 404) { join(reuse); return; } // not this teacher's code: joining tells why
       const body = await res.json().catch(() => ({}));
+      if (res.status === 409 && body.error === 'teaching elsewhere') {
+        setBusy({ code: String(body.code ?? ''), students: Number(body.students) || 0, reuse });
+        return;
+      }
       if (!res.ok || !body.lesson) {
         setCreateError(
           body.error === 'video full' ? 'Сейчас нет мест для занятий с камерой. Можно начать занятие «Без видео»'
@@ -150,6 +157,22 @@ export function MediaSetup({ token, initial, error: lessonError, onJoin, onUnaut
             Начать
           </button>
         </div>
+        {busy && (
+          <div data-testid="teaching-elsewhere" style={{ border: '1px solid #f0c36d', background: '#fff8e6', borderRadius: 6, padding: 10, fontSize: 13, color: '#222', display: 'flex', flexDirection: 'column', gap: 8, textAlign: 'left' }}>
+            <div>
+              С этого аккаунта уже идёт занятие <b>{busy.code}</b>
+              {busy.students > 0 ? `, в нём учеников: ${busy.students}` : ''}. Одновременно можно вести только одно: если начать новое, то занятие завершится и ученики выйдут из него.
+            </div>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              <button data-testid="end-other-and-start" onClick={() => createNew(busy.reuse, true)} disabled={creating}
+                style={{ ...mainButton, width: 'auto', fontSize: 13, padding: '6px 10px', background: '#e67e22' }}>Завершить его и начать</button>
+              <button data-testid="back-to-other" onClick={() => { const c = busy.code; setBusy(null); join(c); }}
+                style={{ ...mainButton, width: 'auto', fontSize: 13, padding: '6px 10px' }}>Вернуться в него</button>
+              <button onClick={() => setBusy(null)}
+                style={{ ...mainButton, width: 'auto', fontSize: 13, padding: '6px 10px', background: '#fff', color: '#222', border: '1px solid #ccc' }}>Отмена</button>
+            </div>
+          </div>
+        )}
         {(createError || lessonError) && <div style={{ color: '#e74c3c', fontSize: 13, textAlign: 'center' }}>{createError || lessonError}</div>}
         <button data-testid="logout" onClick={onLogout} style={{
           marginTop: 14, padding: '8px 10px', fontSize: 14, borderRadius: 6, cursor: 'pointer',
